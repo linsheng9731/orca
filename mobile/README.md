@@ -69,6 +69,38 @@ generated from older inputs. Expo caches iOS Simulator builds only, not physical
 `pnpm native fingerprint` prints the current hashes. On pull requests, the `Mobile native fingerprint`
 job reports in its summary whether the PR changes them, which means dev clients need a native rebuild.
 
+## Standalone Web SPA (Browser)
+
+Run Orca Mobile directly in a desktop or mobile browser without Expo Go or the native shell:
+
+```bash
+cd mobile
+pnpm install
+pnpm build:web
+pnpm web
+```
+
+By default, `pnpm web` serves the built SPA at `http://127.0.0.1:8787` and reverse-proxies same-origin `/ws` to `ws://127.0.0.1:6768`.
+
+### Configuration
+
+- `PORT` — HTTP server port (default: `8787`)
+- `HOST` — bind address (default: `0.0.0.0`)
+- `ORCA_WS_TARGET` — upstream Orca WebSocket RPC server for `/ws` reverse proxy (default: `ws://127.0.0.1:6768`)
+
+Example pointing `/ws` at a remote Orca server:
+
+```bash
+ORCA_WS_TARGET=ws://<orca-host>:6768 PORT=8787 pnpm web
+```
+
+### Pairing in the Browser
+
+1. Generate a mobile pairing link via **Orca Desktop → Settings → Mobile** or run `orca pair --mobile` on your Orca server (must have `scope: "mobile"`).
+2. Open the Web SPA, click **Scan code** (`/pair-scan`), and paste the `orca://pair?code=...` link.
+3. For local testing without Orca Desktop, run `pnpm mock-server` in another terminal and connect via `/ws` (or `ws://127.0.0.1:6768`) using the printed mock public key and `mock-device-token`.
+4. For production HTTPS deployment, put Nginx or Caddy in front of `pnpm web` so browser connections use `https://` and same-origin `wss://<domain>/ws` (avoiding browser Mixed Content blocks).
+
 ## Pair With Desktop Orca
 
 1. Open Orca desktop.
