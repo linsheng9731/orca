@@ -283,6 +283,7 @@ export async function buildWebSpa() {
     platform: 'browser',
     target: ['es2022'],
     outdir: outDir,
+    publicPath: '/',
     entryNames: 'entry',
     assetNames: 'assets/[name]-[hash]',
     sourcemap: true,
