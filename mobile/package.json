@@ -5,6 +5,8 @@
   "main": "index.js",
   "scripts": {
     "start": "node scripts/start-expo.mjs",
+    "web": "node scripts/serve-web-spa.mjs",
+    "build:web": "node scripts/build-web-spa.mjs",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "native": "node scripts/native-client.mjs",

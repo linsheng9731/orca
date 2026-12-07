@@ -9,6 +9,7 @@ src/components/markdown/math/katex-page-style.generated.ts
 src/i18n/locales-compressed/
 .expo/
 dist/
+dist-web-spa/
 /android/
 /ios/
 *.jks
