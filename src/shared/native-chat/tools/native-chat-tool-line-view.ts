@@ -26,6 +26,21 @@ export type NativeChatToolLineView = {
 }
 
 const NO_SEARCH_RESULTS: NativeChatWebSearchResult[] = []
+const RESULT_PREVIEW_LIMIT = 80
+
+function previewFirstLine(output: string): string {
+  const start = output.search(/\S/)
+  if (start === -1) {
+    return ''
+  }
+  // One extra unit distinguishes a complete line from a surrogate-safe truncation.
+  const limit = Math.min(output.length, start + RESULT_PREVIEW_LIMIT + 1)
+  let end = start
+  while (end < limit && output[end] !== '\n') {
+    end++
+  }
+  return sliceAtCodeUnitLimit(output.slice(start, end), RESULT_PREVIEW_LIMIT)
+}
 
 export function nativeChatToolLineView(
   block: NativeChatToolCallBlock | NativeChatToolResultBlock,
@@ -44,10 +59,6 @@ export function nativeChatToolLineView(
     label?.commandDetail != null ||
     results.length > 0 ||
     (call !== undefined && diffFromToolCall(call.name, call.input) !== null)
-  let resultPreview = ''
-  if (!call && body) {
-    const firstLine = body.output.trimStart().split('\n')[0]
-    resultPreview = firstLine ? sliceAtCodeUnitLimit(firstLine, 80) : ''
-  }
+  const resultPreview = !call && body ? previewFirstLine(body.output) : ''
   return { call, label, body, resultPreview, failed, results, hasDetail }
 }

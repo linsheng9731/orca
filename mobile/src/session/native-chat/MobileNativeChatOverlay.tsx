@@ -36,6 +36,11 @@ import type { MobileNativeChatHostOutage } from './status/mobile-native-chat-hos
 import { MobileMarkdownLinksContext } from '../../components/markdown/links/mobile-markdown-links-context'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
+import {
+  appendNativeChatQuote,
+  formatNativeChatQuote
+} from '../../../../src/shared/native-chat/input/quotes/native-chat-quote-selection'
+import { MobileNativeChatQuoteContext } from './composer/quotes/mobile-native-chat-quote-context'
 
 export type MobileNativeChatOverlayProps = {
   controller: MobileNativeChatController
@@ -261,14 +266,30 @@ export function MobileNativeChatOverlayContent({
     ]
   )
   const continueFailed = sendErrorMessage === null && continuation?.failed === true
+  const quoteChatText = useCallback(
+    (raw: string) => {
+      const trimmed = raw.trim()
+      if (!trimmed) {
+        return
+      }
+      const formatted = formatNativeChatQuote(trimmed)
+      controller.setChatComposerText((current) => appendNativeChatQuote(current, formatted))
+      composerTray.composerInputRef?.current?.focus()
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => composerTray.composerInputRef?.current?.focus())
+      }
+    },
+    [controller.setChatComposerText, composerTray.composerInputRef]
+  )
   const chat = (
-    <MobileNativeChatRowOverlaysHost
-      conversation={{ surfaceId: sendSurfaceId, sessionId }}
-      imageSource={imageSource}
-      onOpenUrlInOrca={onOpenUrlInOrca}
-      linkOpenMode={linkOpenMode}
-      rewind={controller.nativeChatRewind}
-    >
+    <MobileNativeChatQuoteContext.Provider value={quoteChatText}>
+      <MobileNativeChatRowOverlaysHost
+        conversation={{ surfaceId: sendSurfaceId, sessionId }}
+        imageSource={imageSource}
+        onOpenUrlInOrca={onOpenUrlInOrca}
+        linkOpenMode={linkOpenMode}
+        rewind={controller.nativeChatRewind}
+      >
       <MobileMarkdownLinksContext.Provider value={markdownLinks}>
         <MobileQueuedMessageComposerContext.Provider value={queuedComposerContext}>
           <View style={styles.overlay}>
@@ -388,7 +409,8 @@ export function MobileNativeChatOverlayContent({
           </View>
         </MobileQueuedMessageComposerContext.Provider>
       </MobileMarkdownLinksContext.Provider>
-    </MobileNativeChatRowOverlaysHost>
+      </MobileNativeChatRowOverlaysHost>
+    </MobileNativeChatQuoteContext.Provider>
   )
   return (
     <MobileMarkdownSlackPeopleContext.Provider value={slackPeople}>

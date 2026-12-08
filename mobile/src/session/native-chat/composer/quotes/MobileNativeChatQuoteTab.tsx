@@ -55,8 +55,12 @@ export function MobileNativeChatQuoteTab({
           'Adds the selected text to your message as a quote'
         )}
         style={({ pressed }) => [styles.line, pressed && styles.pressed]}
+        {...KEEP_SELECTION_PROPS}
         onPress={() => {
           onChangeText(appendNativeChatQuote(value, formatNativeChatQuote(quote)))
+          if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.getSelection()?.removeAllRanges()
+          }
           // In the tap itself: iOS opens the keyboard only for a focus the gesture made.
           fieldRef.current?.focus()
         }}

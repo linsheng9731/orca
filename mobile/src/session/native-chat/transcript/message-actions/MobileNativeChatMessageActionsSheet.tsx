@@ -1,6 +1,6 @@
 import { useContext, useRef, useState, useSyncExternalStore } from 'react'
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Copy, GitFork, TextSelect, Trash2, X } from 'lucide-react-native'
+import { Copy, GitFork, Quote, TextSelect, Trash2, X } from 'lucide-react-native'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import { ActionSheetContent } from '../../../../components/sheets/ActionSheetModal'
 import { BottomDrawer } from '../../../../components/bottom-drawer/BottomDrawer'
@@ -15,6 +15,7 @@ import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { mobileNativeChatDisplayCopyText } from '../messages/mobile-native-chat-display-copy'
 import { useMobileSlackMirrorContext } from '../../slack-mirror/use-mobile-slack-mirror'
 import { MobileNativeChatForkContext } from '../../history/use-mobile-native-chat-fork'
+import { MobileNativeChatQuoteContext } from '../../composer/quotes/mobile-native-chat-quote-context'
 import { useMobileMessageTime } from '../messages/use-mobile-message-time'
 
 const NO_SUBSCRIBE = () => () => {}
@@ -40,6 +41,7 @@ export function MobileNativeChatMessageActionsSheet({
   const mirror = useMobileSlackMirrorContext()
   const posted = mirror?.link.mirrorPosts?.[message.id]?.state === 'posted'
   const fork = useContext(MobileNativeChatForkContext)
+  const quoteText = useContext(MobileNativeChatQuoteContext)
   // Whether Fork is listed is read once, so rows never move under the finger; its enabled state stays live.
   const [forkListed] = useState(() => {
     const offer = fork?.offerFor(message)
@@ -90,6 +92,17 @@ export function MobileNativeChatMessageActionsSheet({
                 })
               }
             },
+            ...(quoteText
+              ? [
+                  {
+                    id: 'quoteMessage',
+                    label: t('chat.selectionQuote.action', 'Quote'),
+                    icon: Quote,
+                    disabled: text.length === 0,
+                    onPress: () => quoteText(text)
+                  }
+                ]
+              : []),
             {
               id: 'selectText',
               label: t('chat.messageActionsSheet.selectText', 'Select text'),

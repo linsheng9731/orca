@@ -2,12 +2,46 @@
 // Builds Orca Mobile as a standalone browser SPA (Expo Router + React Native Web, no native bridge).
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { dirname, extname, join, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { extname, join, relative, resolve } from 'node:path'
 import * as esbuild from 'esbuild'
 import { reactNativeSvgWebPlugin } from '../../config/scripts/build/mobile-web-app/react-native-svg-web-plugin.mjs'
+import { packageBuildPlugin } from '../../config/scripts/build/mobile-web-app/one-package-build-plugin.mjs'
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
+const ROUTE_FILE_EXT = /\.[tj]sx?$/
+const ROUTE_SYNC_EXPORTS = ['unstable_settings', 'ErrorBoundary']
+const STAR_REEXPORT = /^export \* from "(.*)";$/gm
+
+function routePathnameFromKey(key) {
+  const segments = key.replace(/^\.\//, '').replace(ROUTE_FILE_EXT, '').split('/')
+  const last = segments.at(-1)
+  if (last === undefined || last.startsWith('_')) {
+    return null
+  }
+  if (last === 'index') {
+    segments.pop()
+  }
+  return `/${segments.join('/')}`
+}
+
+async function routeModuleSynchronousExports(modulePath) {
+  const result = await esbuild.build({
+    entryPoints: [modulePath],
+    bundle: false,
+    write: false,
+    format: 'esm',
+    metafile: true,
+    loader: { '.js': 'jsx' },
+    outdir: 'route-exports',
+    logLevel: 'silent'
+  })
+  const [output] = Object.values(result.metafile.outputs)
+  return {
+    named: (output?.exports ?? []).filter((name) => ROUTE_SYNC_EXPORTS.includes(name)),
+    starExports: [...result.outputFiles[0].text.matchAll(STAR_REEXPORT)].map((match) => match[1])
+  }
+}
+
+const __dirname = import.meta.dirname
 const mobileDir = resolve(__dirname, '..')
 const appDir = join(mobileDir, 'app')
 const spaDir = join(mobileDir, 'web-spa')
@@ -134,16 +168,79 @@ async function collectRoutes(dir, prefix = '.') {
   return byRouteKey
 }
 
-function generateRouteManifestSource(routeMap) {
-  const entries = Array.from(routeMap.entries()).sort(([a], [b]) => a.localeCompare(b))
-  const imports = entries
-    .map(([, filePath], idx) => `import * as r${idx} from ${JSON.stringify(filePath)};`)
-    .join('\n')
-  const mapEntries = entries.map(([key], idx) => `  ${JSON.stringify(key)}: r${idx}`).join(',\n')
+// Core routes stay static in entry so Home and Host screens paint with 0 extra route requests.
+const STATIC_ROUTE_KEYS = new Set(['./index.tsx', './h/[hostId]/index.tsx'])
 
-  return `${imports}
+// Chat/session routes share the heavy native-chat + markdown graph; bundle them into one coarse lazy chunk
+// instead of 42 individual split points (which caused esbuild to emit 556 micro-chunks over HTTP/1.1).
+const SESSION_GROUP_KEYS = new Set([
+  './h/[hostId]/session/[worktreeId].tsx',
+  './h/[hostId]/group/[groupId].tsx',
+  './h/[hostId]/shared/[environmentId]/[sessionId].tsx',
+  './h/[hostId]/items/[worktreeId].tsx'
+])
+
+const VIRTUAL_ROUTE_GROUP_NS = 'orca-spa-route-group'
+
+// Keep routes with synchronous Expo Router namespace exports (unstable_settings / ErrorBoundary) and
+// core Home/Host screens static; bundle remaining routes into two coarse lazy chunks ('session' and 'secondary').
+async function generateRouteManifestArtifacts(routeMap) {
+  const entries = Array.from(routeMap.entries()).sort(([a], [b]) => a.localeCompare(b))
+  const syncChecks = await Promise.all(
+    entries.map(([, filePath]) => routeModuleSynchronousExports(filePath))
+  )
+
+  const staticImports = []
+  const mapEntries = []
+  const groups = {
+    session: [],
+    secondary: []
+  }
+
+  entries.forEach(([key, filePath], idx) => {
+    const { named, starExports } = syncChecks[idx]
+    const isLayout = key.endsWith('/_layout.tsx') || key === './_layout.tsx'
+    const needsSync =
+      named.length > 0 || starExports.length > 0 || isLayout || STATIC_ROUTE_KEYS.has(key)
+    if (needsSync) {
+      staticImports.push(`import * as r${idx} from ${JSON.stringify(filePath)};`)
+      mapEntries.push(`  ${JSON.stringify(key)}: r${idx}`)
+    } else {
+      const groupName = SESSION_GROUP_KEYS.has(key) ? 'session' : 'secondary'
+      groups[groupName].push({ key, filePath, idx })
+      const scope = routePathnameFromKey(key)
+      const loaderFn = groupName === 'session' ? 'loadSessionGroup' : 'loadSecondaryGroup'
+      mapEntries.push(
+        `  ${JSON.stringify(key)}: bootRoute(() => ${loaderFn}().then((g) => g.routes[${JSON.stringify(key)}]), ${JSON.stringify(scope)})`
+      )
+    }
+  })
+
+  const buildGroupSource = (items) => {
+    const imports = items.map(
+      ({ filePath, idx }) => `import * as r${idx} from ${JSON.stringify(filePath)};`
+    )
+    const props = items.map(({ key, idx }) => `  ${JSON.stringify(key)}: r${idx}`)
+    return `${imports.join('\n')}\nexport const routes = {\n${props.join(',\n')}\n};\n`
+  }
+
+  const manifestSource = `import { bootRoute } from "./web-entry/boot-route-preload";
+${staticImports.join('\n')}
+let sessionGroupPromise = null;
+let secondaryGroupPromise = null;
+const loadSessionGroup = () => (sessionGroupPromise ??= import("virtual:orca-route-group/session").catch((err) => { sessionGroupPromise = null; throw err; }));
+const loadSecondaryGroup = () => (secondaryGroupPromise ??= import("virtual:orca-route-group/secondary").catch((err) => { secondaryGroupPromise = null; throw err; }));
+// Prewarm the session/chat chunk during browser idle right after boot so opening any chat hits 0ms JS load wait.
+if (typeof globalThis.window !== "undefined") {
+  const prewarm = () => { void loadSessionGroup().catch(() => {}); };
+  if (typeof globalThis.requestIdleCallback === "function") {
+    globalThis.requestIdleCallback(prewarm, { timeout: 600 });
+  } else {
+    globalThis.setTimeout(prewarm, 200);
+  }
+}
 const ROUTES = {
-${mapEntries}
+${mapEntries.join(',\n')}
 };
 const routeContext = Object.assign(
   (id) => {
@@ -158,6 +255,14 @@ const routeContext = Object.assign(
 );
 export default routeContext;
 `
+
+  return {
+    manifestSource,
+    groupSources: {
+      session: buildGroupSource(groups.session),
+      secondary: buildGroupSource(groups.secondary)
+    }
+  }
 }
 
 const lucideBarrelPlugin = {
@@ -209,12 +314,18 @@ const spaResolverPlugin = {
       return undefined
     })
 
-    // 3. Exact bare package redirects (esbuild alias does prefix matching, breaking subpaths)
+    // 3. Exact bare package redirects (runs ahead of packageBuildPlugin so reanimated-spa adds FadeIn/FadeOut)
     build.onResolve({ filter: /^react-native-reanimated$/ }, () => ({
       path: join(shimsDir, 'reanimated-spa.mjs')
     }))
     build.onResolve({ filter: /^react-native-gesture-handler$/ }, () => ({
       path: join(mobileDir, 'web-entry', 'gesture-handler-page.mjs')
+    }))
+    build.onResolve({ filter: /^@noble\/hashes\/sha256$/ }, () => ({
+      path: join(mobileDir, 'node_modules', '@noble', 'hashes', 'esm', 'sha256.js')
+    }))
+    build.onResolve({ filter: /^@noble\/hashes\/utils$/ }, () => ({
+      path: join(mobileDir, 'node_modules', '@noble', 'hashes', 'esm', 'utils.js')
     }))
 
     // 4. expo-modules-core/build/ts-declarations/global.js has type-only imports compiled as runtime imports
@@ -228,13 +339,25 @@ const spaResolverPlugin = {
   }
 }
 
-function buildHtml(entryFile) {
+function buildHtml(entryFile, preloadChunks) {
+  const preloadTags = [
+    `<link rel="modulepreload" href="/${entryFile}" />`,
+    ...preloadChunks.map((chunk) => `<link rel="modulepreload" href="/${chunk}" />`)
+  ].join('\n    ')
+
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Orca Web</title>
+    <script>
+      globalThis.process ??= { env: { NODE_ENV: "production" } };
+      globalThis.process.env ??= { NODE_ENV: "production" };
+      globalThis.__DEV__ = false;
+      globalThis.__zod_globalConfig = { jitless: true };
+    </script>
+    ${preloadTags}
     <style>
       :root {
         --orca-bg: #111111;
@@ -355,16 +478,79 @@ function buildHtml(entryFile) {
 `
 }
 
+function collectEntryPreloads(metafile) {
+  const outputs = metafile?.outputs ?? {}
+  const targetEntry = relative(mobileDir, join(spaDir, 'index.tsx')).replace(/\\/g, '/')
+  let entryOutKey = null
+  for (const [outKey, meta] of Object.entries(outputs)) {
+    if (!meta.entryPoint || !outKey.endsWith('.js')) {
+      continue
+    }
+    if (meta.entryPoint.replace(/\\/g, '/') === targetEntry) {
+      entryOutKey = outKey
+      break
+    }
+  }
+  if (!entryOutKey) {
+    throw new Error(
+      `[orca-web-spa] Unable to locate entry JS output for ${targetEntry} in metafile`
+    )
+  }
+
+  // BFS static import graph from entry so browser fetches entry + shared startup chunks in parallel.
+  const visited = new Set([entryOutKey])
+  const queue = [entryOutKey]
+  const preloadKeys = []
+  while (queue.length > 0) {
+    const current = queue.shift()
+    const meta = outputs[current]
+    if (!meta?.imports) {
+      continue
+    }
+    for (const imp of meta.imports) {
+      if (imp.kind !== 'import-statement' || !imp.path.endsWith('.js')) {
+        continue
+      }
+      if (visited.has(imp.path)) {
+        continue
+      }
+      visited.add(imp.path)
+      preloadKeys.push(imp.path)
+      queue.push(imp.path)
+    }
+  }
+
+  const toRel = (outKey) => relative(outDir, resolve(mobileDir, outKey)).replace(/\\/g, '/')
+  return {
+    entryFile: toRel(entryOutKey),
+    preloadChunks: preloadKeys.map(toRel)
+  }
+}
+
 export async function buildWebSpa() {
   const start = Date.now()
-  await rm(outDir, { recursive: true, force: true })
+  if (process.argv.includes('--clean')) {
+    await rm(outDir, { recursive: true, force: true })
+  }
   await mkdir(outDir, { recursive: true })
 
   const routeMap = await collectRoutes(appDir)
-  const manifestSource = generateRouteManifestSource(routeMap)
+  const { manifestSource, groupSources } = await generateRouteManifestArtifacts(routeMap)
   const routeManifestPlugin = {
     name: 'orca-spa-route-manifest',
     setup(build) {
+      build.onResolve({ filter: /^virtual:orca-route-group\/(session|secondary)$/ }, (args) => ({
+        path: args.path,
+        namespace: VIRTUAL_ROUTE_GROUP_NS
+      }))
+      build.onLoad({ filter: /.*/, namespace: VIRTUAL_ROUTE_GROUP_NS }, (args) => {
+        const groupName = args.path.endsWith('/session') ? 'session' : 'secondary'
+        return {
+          contents: groupSources[groupName],
+          loader: 'js',
+          resolveDir: mobileDir
+        }
+      })
       build.onLoad({ filter: /web-spa[\\/]route-manifest(\.ts)?$/ }, () => ({
         contents: manifestSource,
         loader: 'js',
@@ -373,26 +559,28 @@ export async function buildWebSpa() {
     }
   }
 
-  const bannerJs = [
-    'globalThis.process ??= { env: { NODE_ENV: "production" } };',
-    'globalThis.process.env ??= { NODE_ENV: "production" };',
-    'globalThis.__DEV__ = false;',
-    'globalThis.__zod_globalConfig = { jitless: true };'
-  ].join('\n')
+  const minify = !process.argv.includes('--no-minify')
+  const sourcemap = process.argv.includes('--sourcemap')
 
   const result = await esbuild.build({
+    absWorkingDir: mobileDir,
     entryPoints: [join(spaDir, 'index.tsx')],
     bundle: true,
     format: 'esm',
-    splitting: false,
+    splitting: true,
     platform: 'browser',
     target: ['es2022'],
+    mainFields: ['browser', 'module', 'main'],
+    charset: 'utf8',
+    legalComments: 'none',
     outdir: outDir,
     publicPath: '/',
-    entryNames: 'entry',
+    entryNames: 'entry-[hash]',
+    chunkNames: 'chunks/[name]-[hash]',
     assetNames: 'assets/[name]-[hash]',
-    sourcemap: true,
-    minify: false,
+    sourcemap,
+    minify,
+    metafile: true,
     jsx: 'automatic',
     resolveExtensions: [
       '.web.tsx',
@@ -427,7 +615,6 @@ export async function buildWebSpa() {
       'process.env.NODE_ENV': '"production"',
       'process.env.EXPO_OS': '"web"'
     },
-    banner: { js: bannerJs },
     alias: {
       'react-native': 'react-native-web',
       zod: join(mobileDir, 'node_modules', 'zod'),
@@ -449,13 +636,22 @@ export async function buildWebSpa() {
       'expo-status-bar': join(shimsDir, 'expo-misc-noop.ts'),
       'react-native-webview': join(shimsDir, 'expo-misc-noop.ts')
     },
-    plugins: [routeManifestPlugin, lucideBarrelPlugin, reactNativeSvgWebPlugin, spaResolverPlugin],
+    plugins: [
+      routeManifestPlugin,
+      lucideBarrelPlugin,
+      reactNativeSvgWebPlugin,
+      spaResolverPlugin,
+      packageBuildPlugin
+    ],
     logLevel: 'info'
   })
 
-  await writeFile(join(outDir, 'index.html'), buildHtml('entry.js'), 'utf8')
+  const { entryFile, preloadChunks } = collectEntryPreloads(result.metafile)
+  await writeFile(join(outDir, 'index.html'), buildHtml(entryFile, preloadChunks), 'utf8')
   const elapsed = ((Date.now() - start) / 1000).toFixed(2)
-  console.log(`[orca-web-spa] Built ${routeMap.size} routes to ${outDir} in ${elapsed}s`)
+  console.log(
+    `[orca-web-spa] Built ${routeMap.size} routes to ${outDir} in ${elapsed}s (entry=${entryFile}, preloads=${preloadChunks.length})`
+  )
   return result
 }
 

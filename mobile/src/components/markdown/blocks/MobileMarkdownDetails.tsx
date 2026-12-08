@@ -17,7 +17,7 @@ export function MobileMarkdownDetails({
   summary: ReactNode
   open: boolean
   summaryStyle: StyleProp<TextStyle>
-  children: ReactNode
+  children: ReactNode | (() => ReactNode)
 }) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
@@ -35,7 +35,11 @@ export function MobileMarkdownDetails({
           <ChevronRight size={14} color={colors.textSecondary} strokeWidth={2.2} />
         </DisclosureChevron>
       </Pressable>
-      {expanded ? <View style={styles.detailsBody}>{children}</View> : null}
+      {expanded ? (
+        <View style={styles.detailsBody}>
+          {typeof children === 'function' ? children() : children}
+        </View>
+      ) : null}
     </View>
   )
 }

@@ -8,7 +8,9 @@ import type { MobileRelayHost } from '../../../src/shared/remote-runtime/relay/m
 import { rpcClientForExecutionHost } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import type { ConnectionState } from '../transport/connection/connection-state'
+import { DEFAULT_BOT_SIDEBAR_VIEW } from '../../../src/shared/bots/bot-sidebar-view'
 import { mergeHostBotListing, shownHostBotListings, type HostBotListing } from './host-bot-listing'
+import { readHostBotsEntry } from './host-bot-store'
 import { hostBotsKey } from './host-bots-read'
 import {
   ALL_FACTS,
@@ -25,6 +27,41 @@ import { createFailedReadRetries } from './host-bot-failed-read-retries'
 import { useKeptByKey } from '../hooks/use-kept-by-key'
 
 const NO_LISTINGS: readonly HostBotListing[] = []
+// Retains each paired host's last bot listing across route transitions so the split sidebar renders
+// its Bots section on frame 1 instead of flashing bot home folders before the fresh RPC lands.
+const cachedHostBotListings = new Map<string, readonly HostBotListing[]>()
+
+function initialHostBotListings(
+  pairedHostId: string | undefined,
+  hostLabel: string
+): readonly HostBotListing[] {
+  if (!pairedHostId) {
+    return NO_LISTINGS
+  }
+  const cached = cachedHostBotListings.get(pairedHostId)
+  if (cached && cached.length > 0) {
+    return cached
+  }
+  // On the first navigation from Home into a bot detail, Home already published this host's bots.
+  const entry = readHostBotsEntry(hostBotsKey(pairedHostId))
+  if (!entry || entry.bots.length === 0) {
+    return NO_LISTINGS
+  }
+  return [
+    {
+      kind: 'listed',
+      hostId: LOCAL_EXECUTION_HOST_ID,
+      hostLabel,
+      bots: entry.bots,
+      hideBotCreated: entry.hideBotCreated,
+      view: DEFAULT_BOT_SIDEBAR_VIEW,
+      workspaceLineage: {},
+      worktreeLineage: {},
+      needsYou: entry.needsYou,
+      ...(entry.othersWork ? { othersWork: entry.othersWork } : {})
+    }
+  ]
+}
 
 type BotListingReads = {
   /** Reads the listed hosts' listings, or every host's; without `threads`, each keeps its last
@@ -158,13 +195,20 @@ export function useHostBots(args: {
     pairedThreadsKey = 0,
     pairedOwnWorkKey = pairedThreadsKey
   } = args
-  const [listings, setListings] = useState<readonly HostBotListing[]>(NO_LISTINGS)
-  // Another paired computer's screen starts from nothing; a disconnect keeps the last read.
+  const [listings, setListings] = useState<readonly HostBotListing[]>(() =>
+    initialHostBotListings(pairedHostId, hostLabel)
+  )
+  // Another paired computer's screen starts from its own cache; a disconnect keeps the last read.
   const [listedFor, setListedFor] = useState(pairedHostId)
   if (listedFor !== pairedHostId) {
     setListedFor(pairedHostId)
-    setListings(NO_LISTINGS)
+    setListings(initialHostBotListings(pairedHostId, hostLabel))
   }
+  useEffect(() => {
+    if (pairedHostId && listings.length > 0) {
+      cachedHostBotListings.set(pairedHostId, listings)
+    }
+  }, [pairedHostId, listings])
   const [groupsUnread, setGroupsUnread] = useState(false)
   const [groupsRetry, setGroupsRetry] = useState(0)
   const reads = useRef<BotListingReads | null>(null)

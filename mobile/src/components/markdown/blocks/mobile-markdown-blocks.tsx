@@ -346,21 +346,20 @@ function renderBlock(
       return renderTable(node, key, ctx)
     case 'thematicBreak':
       return <View key={key} style={styles.rule} />
-    case 'details':
+    case 'details': {
+      const title = node.summary.length
+        ? renderInline(node.summary, ctx)
+        : t('pullRequest.markdownBlocks.details', 'Details')
       return (
-        <MobileMarkdownDetails
-          key={key}
-          open={node.open}
-          summaryStyle={text.style}
-          summary={
-            node.summary.length > 0
-              ? renderInline(node.summary, ctx)
-              : t('pullRequest.markdownBlocks.details', 'Details')
-          }
-        >
-          {renderBlocks(nested!.nodes, ctx, text, nested!.depth)}
+        <MobileMarkdownDetails key={key} open={node.open} summaryStyle={text.style} summary={title}>
+          {() => {
+            // Keep diagram keys stable when the body renders independently of the parent.
+            const bodyCtx = { ...ctx, mermaidOccurrences: new Map<string, number>() }
+            return renderBlocks(nested!.nodes, bodyCtx, text, nested!.depth)
+          }}
         </MobileMarkdownDetails>
       )
+    }
     case 'footnoteDefinition': {
       const rtl = listItemReadsRtl(nested!, ctx.renderImage)
       return (

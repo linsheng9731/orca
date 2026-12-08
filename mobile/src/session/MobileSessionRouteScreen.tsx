@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { MobileSessionSurface } from './MobileSessionSurface'
 import { useMobileSessionController } from './use-mobile-session-controller'
 import { View } from 'react-native'
@@ -11,12 +12,16 @@ export function MobileSessionRouteScreen() {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const controller = useMobileSessionController()
-  // Readiness stays true on refocus so returning from Settings preserves mounted panes.
-  if (
-    !controller.terminalPreferencesReady ||
-    !controller.accessoryPreferencesReady ||
-    !controller.nativeChatController.sessionViewReady
-  ) {
+  const [surfaceReady, setSurfaceReady] = useState(false)
+  const readyNow =
+    controller.nativeChatController.sessionViewReady &&
+    (controller.showNativeChat ||
+      (controller.terminalPreferencesReady && controller.accessoryPreferencesReady))
+  // Once shown, preserve mounted panes even if a view switch exposes pending preferences.
+  if (!surfaceReady && readyNow) {
+    setSurfaceReady(true)
+  }
+  if (!surfaceReady && !readyNow) {
     return (
       <View style={styles.container}>
         <MobileStateView

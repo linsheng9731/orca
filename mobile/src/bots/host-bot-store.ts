@@ -93,6 +93,10 @@ export function publishHostBotOthersWork(
   notify()
 }
 
+export function readHostBotsEntry(key: string | null): HostBotsEntry | null {
+  return key ? (entries.get(key) ?? null) : null
+}
+
 export function useHostBotsEntry(key: string | null): HostBotsEntry | null {
   return useSyncExternalStore(
     subscribe,

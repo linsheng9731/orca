@@ -196,7 +196,6 @@ export function MobileNativeChatDiffCard({
   const verbs = nativeChatToolRowVerbCopy(t)
   const [expanded, setExpanded] = useMobileNativeChatDisclosure(disclosureKey, initialOpen)
   const hasBody = file.lines.length > 0
-  const copyText = useMemo(() => nativeChatEditFilePatchText(file.lines), [file.lines])
   const type = toolType(fontScale)
   const iconSize = TOOL_GLYPH_SIZE * fontScale
   const chatOpenFile = useMobileNativeChatOpenFile()
@@ -252,7 +251,12 @@ export function MobileNativeChatDiffCard({
             </View>
           ) : null}
         </Pressable>
-        <MobileSourceCopyButton text={copyText} accessibilityLabel={copy.copyDiff} />
+        <MobileSourceCopyButton
+          getText={() => nativeChatEditFilePatchText(file.lines)}
+          hasText={hasBody}
+          sourceKey={file.lines}
+          accessibilityLabel={copy.copyDiff}
+        />
       </View>
       {hasBody && expanded ? (
         <DiffCardRows

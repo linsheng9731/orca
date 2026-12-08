@@ -82,6 +82,35 @@ function bumpEach(
 
 type RoomTranscript = { threadId: string | undefined; data: BotGroupTranscript | null }
 
+const MAX_CACHED_GROUP_ROOMS = 24
+const cachedGroupTranscripts = new Map<string, BotGroupTranscript>()
+const cachedGroupRosters = new Map<string, { bots: PhoneBot[]; needsYou: Readonly<Record<string, number>> }>()
+
+function groupRoomCacheKey(hostKey: string, groupId: string, threadId: string | undefined): string {
+  return `${hostKey}\0${groupId}\0${threadId ?? ''}`
+}
+
+function readCachedGroupTranscript(key: string): BotGroupTranscript | null {
+  const hit = cachedGroupTranscripts.get(key)
+  if (!hit) {
+    return null
+  }
+  cachedGroupTranscripts.delete(key)
+  cachedGroupTranscripts.set(key, hit)
+  return hit
+}
+
+function writeCachedGroupTranscript(key: string, transcript: BotGroupTranscript): void {
+  cachedGroupTranscripts.delete(key)
+  cachedGroupTranscripts.set(key, transcript)
+  if (cachedGroupTranscripts.size > MAX_CACHED_GROUP_ROOMS) {
+    const oldest = cachedGroupTranscripts.keys().next().value
+    if (oldest !== undefined) {
+      cachedGroupTranscripts.delete(oldest)
+    }
+  }
+}
+
 // A page lands on the room it was read for; another room's page replaces it. A send, older page or
 // Replies change that answers after the owner left its room has nothing to land on.
 function reduceRoomTranscript(
@@ -108,17 +137,33 @@ export function useMobileBotGroupTranscript(
 ) {
   const { groupId } = place
   const hostKey = hostBotsKey(place.pairedHostId, place.executionHost)
+  const roomCacheKey = groupRoomCacheKey(hostKey, groupId, threadId)
   const relayed =
     place.executionHost !== undefined && place.executionHost !== LOCAL_EXECUTION_HOST_ID
-  const [room, dispatch] = useReducer(reduceRoomTranscript, { threadId, data: null })
-  const data = room.threadId === threadId && room.data?.group.id === groupId ? room.data : null
+  const [room, dispatch] = useReducer(
+    reduceRoomTranscript,
+    { threadId, roomCacheKey },
+    ({ threadId: initialThreadId, roomCacheKey: key }): RoomTranscript => ({
+      threadId: initialThreadId,
+      data: readCachedGroupTranscript(key)
+    })
+  )
+  const liveData = room.threadId === threadId && room.data?.group.id === groupId ? room.data : null
+  const data = liveData ?? readCachedGroupTranscript(roomCacheKey)
+  useEffect(() => {
+    if (liveData) {
+      writeCachedGroupTranscript(roomCacheKey, liveData)
+    }
+  }, [liveData, roomCacheKey])
   const roomData = useEffectEvent(() => data)
   const apply = useCallback(
     (action: BotGroupTranscriptAction) => dispatch({ threadId, action }),
     [threadId]
   )
-  const [bots, setBots] = useState<PhoneBot[]>([])
-  const [needsYou, setNeedsYou] = useState<Readonly<Record<string, number>>>({})
+  const [bots, setBots] = useState<PhoneBot[]>(() => cachedGroupRosters.get(hostKey)?.bots ?? [])
+  const [needsYou, setNeedsYou] = useState<Readonly<Record<string, number>>>(
+    () => cachedGroupRosters.get(hostKey)?.needsYou ?? {}
+  )
   const [itemReads, setItemReads] = useState<BotGroupItemReads>({
     rooms: 0,
     all: 0,
@@ -169,6 +214,7 @@ export function useMobileBotGroupTranscript(
           if (botsRead?.kind === 'bots') {
             rosterLoaded = true
             loadedBotIds = new Set(botsRead.bots.map((bot) => bot.id))
+            cachedGroupRosters.set(hostKey, { bots: botsRead.bots, needsYou: botsRead.needsYou })
             setBots(botsRead.bots)
             setNeedsYou((last) => (sameCounts(last, botsRead.needsYou) ? last : botsRead.needsYou))
           } else if (

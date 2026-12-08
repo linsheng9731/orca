@@ -8,7 +8,11 @@ import { pressedStyle, radii, spacing, typography } from '../../theme/mobile-the
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 
-type CopyFeedback = { status: 'copied'; text: string } | { status: 'failed' }
+type CopyFeedback =
+  | { status: 'copied'; text: string | undefined; sourceKey: unknown }
+  | { status: 'failed' }
+
+type CopySource = { text: string; getText?: never } | { text?: never; getText: () => string }
 
 /** A 32 pt icon box padded out to a 44 pt target: it lays out at 32, so neighbours space from the box.
  *  The page ignores hitSlop, so the padding is the target. */
@@ -22,11 +26,15 @@ export const paddedIconButton = {
 
 export function MobileSourceCopyButton({
   text,
+  getText,
+  hasText,
+  sourceKey,
   accessibilityLabel,
   partial = false,
   padded = false
-}: {
-  text: string
+}: CopySource & {
+  hasText?: boolean
+  sourceKey?: unknown
   accessibilityLabel: string
   partial?: boolean
   /** A 16 pt glyph in a 32 pt box with a 44 pt target, for the chat's reply and code actions. */
@@ -40,7 +48,12 @@ export function MobileSourceCopyButton({
   const latestAttempt = useRef<{ sourceVersion: number } | null>(null)
   const sourceVersion = useRef(0)
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  if (feedback?.status === 'copied' && feedback.text !== text) {
+  const disabled = hasText === false || text === ''
+  const copied =
+    feedback?.status === 'copied' &&
+    feedback.text === text &&
+    Object.is(feedback.sourceKey, sourceKey)
+  if (feedback?.status === 'copied' && !copied) {
     setFeedback(null)
   }
   useLayoutEffect(
@@ -60,7 +73,7 @@ export function MobileSourceCopyButton({
       clearTimeout(resetTimer.current)
       resetTimer.current = null
     }
-  }, [text])
+  }, [text, sourceKey])
 
   const showFeedback = (result: CopyFeedback, attempt: { sourceVersion: number }) => {
     setFeedback(result)
@@ -73,7 +86,7 @@ export function MobileSourceCopyButton({
   }
 
   const copy = async () => {
-    if (text.length === 0) {
+    if (disabled) {
       return
     }
     const attempt = { sourceVersion: sourceVersion.current }
@@ -84,7 +97,11 @@ export function MobileSourceCopyButton({
     }
     setFeedback(null)
     try {
-      await clipboard.writeText(text)
+      const value = getText?.() ?? text
+      if (!value) {
+        return
+      }
+      await clipboard.writeText(value)
     } catch (error) {
       if (latestAttempt.current !== attempt) {
         return
@@ -107,9 +124,8 @@ export function MobileSourceCopyButton({
     if (latestAttempt.current !== attempt || sourceVersion.current !== attempt.sourceVersion) {
       return
     }
-    showFeedback({ status: 'copied', text }, attempt)
+    showFeedback({ status: 'copied', text, sourceKey }, attempt)
   }
-  const copied = feedback?.status === 'copied' && feedback.text === text
   const failed = feedback?.status === 'failed'
   const label = failed
     ? t('components.sourceCopyButton.failed', 'Failed')
@@ -136,8 +152,8 @@ export function MobileSourceCopyButton({
       accessibilityLiveRegion={failed ? 'polite' : undefined}
       accessibilityValue={{ text: failed ? failureLabel : copied ? label : undefined }}
       aria-valuetext={failed ? failureLabel : copied ? label : undefined}
-      accessibilityState={{ disabled: text.length === 0 }}
-      disabled={text.length === 0}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={() => void copy()}
     >
       <Icon size={padded ? 16 : 14} color={iconColor} />

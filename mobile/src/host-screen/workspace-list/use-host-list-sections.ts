@@ -279,15 +279,21 @@ export function useHostListSections(inputs: HostListSectionsInputs): HostListSec
   const { search } = state
   const showPausedBots = useCallback(() => setShowPausedFor(search), [search])
   // Left out before the list is planned, as the desktop's are, so counts and empty sections follow its rules.
-  const listRows = useMemo(
-    () =>
-      botSections.listedIdentities.size === 0
-        ? displayWorktrees
-        : displayWorktrees.filter((row) =>
-            isProjectListRow(row, botSections.listedIdentities, state.repoHostIdByRepoId)
-          ),
-    [displayWorktrees, botSections, state.repoHostIdByRepoId]
-  )
+  const listRows = useMemo(() => {
+    const groupsLoaded = bots.some((listing) => listing.kind === 'listed' && listing.groups !== undefined)
+    if (botSections.listedIdentities.size > 0) {
+      return displayWorktrees.filter(
+        (row) =>
+          isProjectListRow(row, botSections.listedIdentities, state.repoHostIdByRepoId) &&
+          (row.botHome !== true || groupsLoaded)
+      )
+    }
+    // Keep bot home folders out of the regular project list while the initial bot listing is still loading.
+    if (bots.length === 0) {
+      return displayWorktrees.filter((row) => row.botHome !== true)
+    }
+    return displayWorktrees
+  }, [displayWorktrees, botSections, bots, state.repoHostIdByRepoId])
   const base = useBaseHostListSections({
     ...inputs,
     displayWorktrees: listRows,

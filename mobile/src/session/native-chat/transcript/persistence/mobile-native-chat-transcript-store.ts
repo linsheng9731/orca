@@ -14,7 +14,7 @@ import {
 // Bump when a stored shape changes: other versions read as a miss.
 export const STORED_TRANSCRIPT_VERSION = 1
 // Decoded copies this document keeps of what the store holds, so a remount skips the read.
-const MAX_KNOWN_TRANSCRIPTS = 8
+const MAX_KNOWN_TRANSCRIPTS = 32
 
 export type StoredTerminalChatTranscript = {
   kind: 'terminal'

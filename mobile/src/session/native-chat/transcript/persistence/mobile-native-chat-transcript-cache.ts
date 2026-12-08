@@ -4,7 +4,7 @@ import type { NativeChatResumePoint } from '../../../../../../src/shared/rpc-con
 import { peekStoredChatTranscript } from './mobile-native-chat-transcript-store'
 
 /** Chats whose rows, row keys and reading state the page keeps between visits. */
-export const MAX_CACHED_TRANSCRIPTS = 8
+export const MAX_CACHED_TRANSCRIPTS = 32
 
 export type MobileNativeChatCachedTranscript = {
   messages: NativeChatMessage[]

@@ -5,8 +5,8 @@ import { botFailureMessage } from './bot-failure-message'
 import { MobileBotGroupTranscript } from './MobileBotGroupTranscript'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { MobileBotGroupReader, useMobileBotGroupSessions } from './MobileBotGroupTurns'
-import { useMemo, useState } from 'react'
-import { Keyboard, Platform, View } from 'react-native'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { Keyboard, Platform, View, type TextInputInstance } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ChevronLeft, Ellipsis, ListChecks, PanelLeft } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -53,6 +53,11 @@ import {
   useMobileBotGroupDictation
 } from './use-mobile-bot-group-dictation'
 import { useThemedStyles } from '../theme/themed-styles'
+import {
+  appendNativeChatQuote,
+  formatNativeChatQuote
+} from '../../../src/shared/native-chat/input/quotes/native-chat-quote-selection'
+import { MobileNativeChatQuoteContext } from '../session/native-chat/composer/quotes/mobile-native-chat-quote-context'
 
 /** The group's picture before its name, a chat avatar's 24pt slot. */
 const NAV_FACES = 24
@@ -100,6 +105,25 @@ export function MobileBotGroupRoom({
   const roomId = threadId ?? groupId
   const composerDraft = useMobileBotGroupDraft(hostId, groupId, roomId, executionHost)
   const { text: draft, edit: setDraft } = composerDraft
+  const composerInputRef = useRef<TextInputInstance | null>(null)
+  const focusComposer = useCallback(() => {
+    composerInputRef.current?.focus()
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => composerInputRef.current?.focus())
+    }
+  }, [])
+  const quoteChatText = useCallback(
+    (raw: string) => {
+      const trimmed = raw.trim()
+      if (!trimmed) {
+        return
+      }
+      const formatted = formatNativeChatQuote(trimmed)
+      setDraft((current) => appendNativeChatQuote(current, formatted))
+      focusComposer()
+    },
+    [setDraft, focusComposer]
+  )
   const [error, setError] = useState<string | null>(null)
   const [menu, setMenu] = useState<'actions' | 'members' | 'replies' | 'delete' | null>(null)
   const [startingThread, setStartingThread] = useState(false)
@@ -246,36 +270,42 @@ export function MobileBotGroupRoom({
         />
       ) : null}
       <MobileNativeChatComposerMenuHost style={styles.grow}>
-        <MobileBotGroupTranscript
-          client={client}
-          roomId={roomId}
-          data={data}
-          members={faces}
-          error={error}
-          onRetry={() => {
-            setError(null)
-            transcript.refresh()
-          }}
-          onBack={() => expoRouter.replace('/')}
-          onLoadEarlier={() => void transcript.loadEarlier()}
-        >
-          {(fontScale) =>
-            transcript.timeline.map((message) => (
-              <MobileBotGroupPost
-                key={message.id}
-                message={message}
-                client={client}
-                botFolderById={botFolderById}
-                sessions={sessions}
-                fontScale={fontScale}
-                onStop={(botId) => void stop(botId)}
-                onReply={(botId) =>
-                  group && setDraft(botGroupReplyDraft(botId, draft, group, bots))
-                }
-              />
-            ))
-          }
-        </MobileBotGroupTranscript>
+        <MobileNativeChatQuoteContext.Provider value={quoteChatText}>
+          <MobileBotGroupTranscript
+            client={client}
+            roomId={roomId}
+            data={data}
+            members={faces}
+            error={error}
+            onRetry={() => {
+              setError(null)
+              transcript.refresh()
+            }}
+            onBack={() => expoRouter.replace('/')}
+            onLoadEarlier={() => void transcript.loadEarlier()}
+          >
+            {(fontScale) =>
+              transcript.timeline.map((message) => (
+                <MobileBotGroupPost
+                  key={message.id}
+                  message={message}
+                  client={client}
+                  botFolderById={botFolderById}
+                  sessions={sessions}
+                  fontScale={fontScale}
+                  onStop={(botId) => void stop(botId)}
+                  onReply={(botId) => {
+                    if (!group) {
+                      return
+                    }
+                    setDraft((current) => botGroupReplyDraft(botId, current, group, bots))
+                    focusComposer()
+                  }}
+                />
+              ))
+            }
+          </MobileBotGroupTranscript>
+        </MobileNativeChatQuoteContext.Provider>
         {data === null && Boolean(error) ? null : (
           <View
             style={
@@ -299,6 +329,7 @@ export function MobileBotGroupRoom({
             <MobileBotGroupDictationScope dictation={dictation} client={client}>
               <MobileNativeChatComposer
                 {...dictation.mic}
+                inputRef={composerInputRef}
                 value={draft}
                 onChangeText={setDraft}
                 draftScopeKey={composerDraft.key}

@@ -16,6 +16,8 @@ import { hostProjectSectionsQuery } from '../host-screen/catalog/use-host-projec
 import { sessionTabsFamily, sessionTabsKey } from '../session/tabs/mobile-session-last-tabs'
 import type { MobileSessionTab } from '../session/tabs/mobile-session-tabs'
 import { activeSessionTabOf } from '../session/tabs/active-session-tab'
+import { notificationPaneTab } from '../session/tabs/notification-pane-tab'
+import { BOT_ITEMS_OPEN_PANE_KEY } from '../bots/bot-items-page-host'
 import { storedTabChatTranscriptIdentity } from '../session/native-chat/transcript/persistence/mobile-native-chat-transcript-store'
 import { gitStatusQuery } from '../source-control/changes/mobile-git-status-query'
 import { firstPaintTaskKeys } from '../tasks/screen-state/task-query-storage'
@@ -139,6 +141,13 @@ export function firstPaintChatTranscriptIdentity(
   const tabs = queryClient.getQueryData<MobileSessionTab[]>(
     sessionTabsKey(hostId, exec, worktreeId)
   )
-  const active = tabs ? activeSessionTabOf(tabs) : null
+  if (!tabs) {
+    return null
+  }
+  const paneKey = route.searchParams.get('paneKey')
+  const active =
+    paneKey && paneKey !== BOT_ITEMS_OPEN_PANE_KEY
+      ? (notificationPaneTab(tabs, paneKey) ?? activeSessionTabOf(tabs))
+      : activeSessionTabOf(tabs)
   return active ? storedTabChatTranscriptIdentity(hostId, worktreeId, active) : null
 }

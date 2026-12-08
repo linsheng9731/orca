@@ -10,27 +10,70 @@ function isSubscribeEvent(value: unknown): value is AgentSessionSubscribeEvent {
   return type === 'snapshot' || type === 'batch' || type === 'reset' || type === 'end'
 }
 
-// Subscribe after the hold settles even on refusal: older hosts can start on the next send, so their transcript must remain visible.
 export function subscribeTranscriptAfterHold(
   client: RpcClient,
   held: Promise<unknown>,
   isEnded: () => boolean
 ): StructuredAgentSessionLiveSubscribe {
+  let holdSettled = false
+  const settled = held
+    .finally(() => {
+      holdSettled = true
+    })
+    .catch(() => undefined)
+
   return async (params, onEvent, onError) => {
-    await held.catch(() => undefined)
     if (isEnded()) {
       return { unsubscribe: () => {} }
     }
-    const close = client.subscribe('agentSession.subscribe', params, (raw) => {
-      if (typeof raw === 'object' && raw !== null && 'type' in raw && raw.type === 'error') {
-        // A stream's error frame carries the host's error, refusal and all, under `error`.
-        onError('error' in raw && raw.error !== undefined ? raw.error : raw)
-        return
+    let receivedEvent = false
+    let retried = false
+    let closed = false
+    let close: (() => void) | undefined
+
+    const subscribe = (isRetry: boolean): void => {
+      const unsubscribe = client.subscribe('agentSession.subscribe', params, (raw) => {
+        if (closed || isEnded() || isRetry !== retried) {
+          return
+        }
+        if (typeof raw === 'object' && raw !== null && 'type' in raw && raw.type === 'error') {
+          // Older hosts may reject a subscribe that beats the hold, even though modern hosts accept it.
+          if (!holdSettled && !receivedEvent && !retried) {
+            retried = true
+            close?.()
+            close = undefined
+            void settled
+              .then(() => {
+                if (!closed && !isEnded()) {
+                  subscribe(true)
+                }
+              })
+              .catch(onError)
+            return
+          }
+          onError('error' in raw && raw.error !== undefined ? raw.error : raw)
+          return
+        }
+        if (isSubscribeEvent(raw)) {
+          receivedEvent = true
+          onEvent(raw)
+        }
+      })
+      // A transport can report an error before returning its unsubscribe handle.
+      if (closed || isRetry !== retried) {
+        unsubscribe()
+      } else {
+        close = unsubscribe
       }
-      if (isSubscribeEvent(raw)) {
-        onEvent(raw)
+    }
+
+    subscribe(false)
+    return {
+      unsubscribe: () => {
+        closed = true
+        close?.()
+        close = undefined
       }
-    })
-    return { unsubscribe: close }
+    }
   }
 }

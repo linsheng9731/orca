@@ -35,6 +35,50 @@ type OpenBotHomeOptions = {
   hostBots?: readonly HostBot[]
 }
 
+const BOT_HOME_CHAT_CACHE_MAX = 128
+const BOT_HOME_CHAT_STORAGE_PREFIX = 'orca:bot-home-chat:'
+const knownBotHomeChats = new Map<string, string>()
+
+function botHomeChatCacheKey(place: BotHomePlace, botId: string): string {
+  return `${place.pairedHostId}\0${place.executionHost}\0${botId}`
+}
+
+function readKnownBotHomeChat(place: BotHomePlace, botId: string): string | null {
+  const key = botHomeChatCacheKey(place, botId)
+  const mem = knownBotHomeChats.get(key)
+  if (mem) {
+    return mem
+  }
+  try {
+    const stored = globalThis.sessionStorage?.getItem(BOT_HOME_CHAT_STORAGE_PREFIX + key)
+    if (stored) {
+      knownBotHomeChats.set(key, stored)
+      return stored
+    }
+  } catch {
+    // Ignore restricted storage contexts.
+  }
+  return null
+}
+
+function rememberBotHomeChat(place: BotHomePlace, botId: string, sessionId: string): void {
+  const key = botHomeChatCacheKey(place, botId)
+  knownBotHomeChats.delete(key)
+  knownBotHomeChats.set(key, sessionId)
+  while (knownBotHomeChats.size > BOT_HOME_CHAT_CACHE_MAX) {
+    const oldest = knownBotHomeChats.keys().next().value
+    if (oldest === undefined) {
+      break
+    }
+    knownBotHomeChats.delete(oldest)
+  }
+  try {
+    globalThis.sessionStorage?.setItem(BOT_HOME_CHAT_STORAGE_PREFIX + key, sessionId)
+  } catch {
+    // Ignore storage quota/privacy failures.
+  }
+}
+
 /** Opens a bot's Home on its paired computer's screen, on its Home Chat whatever tab was last
  *  shown; the host starts that chat first, which never fails the open. `homeDraft` lands in that
  *  chat's composer. `item`: the bot's item with that number opens on its page instead. `current`
@@ -99,7 +143,21 @@ export function useOpenBotHome({ standalone = false } = {}): (
         })
         return
       }
+      const cachedSessionId = readKnownBotHomeChat(place, bot.id)
+      if (cachedSessionId) {
+        // Navigate immediately on repeat opens; keep ensureBotHomeChat in the background to wake/refresh the session id.
+        openHome(cachedSessionId)
+        void ensureBotHomeChat(scoped, bot.id).then(({ sessionId }) => {
+          if (sessionId) {
+            rememberBotHomeChat(place, bot.id, sessionId)
+          }
+        })
+        return
+      }
       void ensureBotHomeChat(scoped, bot.id).then(({ sessionId }) => {
+        if (sessionId) {
+          rememberBotHomeChat(place, bot.id, sessionId)
+        }
         if (current?.() !== false) {
           openHome(sessionId)
         }

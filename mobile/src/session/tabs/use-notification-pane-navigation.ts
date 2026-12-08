@@ -1,5 +1,6 @@
 import { structuredSessionIdFromNotificationPane } from '../../../../src/shared/agent-session/view/structured-session-notification-pane'
 import type { StructuredSessionOpenSource } from '../../../../src/shared/agent-session/view/open-structured-agent-session'
+import { isStructuredAgentId } from '../../../../src/shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle-encoding'
 import { useEffect, useRef } from 'react'
 import { BOT_ITEMS_OPEN_PANE_KEY } from '../../bots/bot-items-page-host'
 import { useSessionRouteRequest } from '../use-session-route-request'
@@ -51,7 +52,14 @@ export function useNotificationPaneNavigation({
     // A pre-reconnect inventory can predate the pane named by the push.
     if (tab) {
       applied.current = request
-      if (tab.type === 'agent-session' && openNativeSession && worktreeId) {
+      // Already-present structured agent tabs can switch optimistically (firing host activate in the background)
+      // instead of blocking the UI on a serial openNativeSession -> session.tabs.activate round-trip.
+      if (
+        tab.type === 'agent-session' &&
+        !isStructuredAgentId(tab.agent) &&
+        openNativeSession &&
+        worktreeId
+      ) {
         void openNativeSession({
           kind: 'notification',
           sessionId: tab.sessionId,

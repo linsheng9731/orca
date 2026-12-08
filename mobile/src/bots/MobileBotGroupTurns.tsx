@@ -1,5 +1,5 @@
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { folderWorkspaceKey } from '../../../src/shared/workspace/identity/workspace-scope'
 import { useMobileNativeChatVisualRenderer } from '../session/native-chat/visual/MobileNativeChatVisual'
@@ -7,7 +7,13 @@ import { MobileNativeChatVisualContext } from '../session/native-chat/visual/mob
 import { MobileNativeChatItemSourceContext } from '../session/native-chat/transcript/projection/mobile-native-chat-item-read'
 import { useMobileNativeChatMessageDetail } from '../session/native-chat/transcript/projection/use-mobile-native-chat-message-detail'
 import { MobileNativeChatRowOverlaysHost } from '../session/native-chat/transcript/message-actions/MobileNativeChatRowOverlaysHost'
-import { Reply, Square } from 'lucide-react-native'
+import { Quote, Reply, Square } from 'lucide-react-native'
+import { nativeChatMessageCopyText } from '../../../src/shared/native-chat/transcript/messages/native-chat-message-copy-text'
+import {
+  consumeSelectedChatQuoteText,
+  KEEP_QUOTE_SELECTION_PROPS,
+  MobileNativeChatQuoteContext
+} from '../session/native-chat/composer/quotes/mobile-native-chat-quote-context'
 import { foldMobileNativeChatMessages } from '../session/native-chat/transcript/projection/mobile-native-chat-render-data'
 import {
   botGroupOperationAdmitted,
@@ -167,6 +173,7 @@ export function MobileBotGroupTurn({
   const messageStyles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
   const t = useMobileTranslation()
+  const quoteText = useContext(MobileNativeChatQuoteContext)
   const [expanded, setExpanded] = useState(false)
   const items = useMemo(
     () =>
@@ -256,6 +263,14 @@ export function MobileBotGroupTurn({
         messages
       ),
     [messages, fold, undrawn, turn.operationId, turn.answer, turn.reply]
+  )
+  const turnCopyText = useMemo(
+    () =>
+      shown
+        .map((message) => nativeChatMessageCopyText(message))
+        .filter((text) => text.length > 0)
+        .join('\n\n'),
+    [shown]
   )
   if (quiet) {
     return null
@@ -352,6 +367,19 @@ export function MobileBotGroupTurn({
                     }
                     fontScale={fontScale}
                   />
+                  {quoteText && turnCopyText.length > 0 ? (
+                    <Pressable
+                      testID="message-quote-button"
+                      accessibilityRole="button"
+                      accessibilityLabel={t('chat.selectionQuote.action', 'Quote')}
+                      hitSlop={10}
+                      onPress={() => quoteText(consumeSelectedChatQuoteText() ?? turnCopyText)}
+                      style={({ pressed }) => [styles.metaButton, pressed && styles.metaPressed]}
+                      {...KEEP_QUOTE_SELECTION_PROPS}
+                    >
+                      <Quote size={14} color={colors.textMuted} />
+                    </Pressable>
+                  ) : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('bots.groups.replyToValue', 'Reply to {{value0}}', {
