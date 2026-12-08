@@ -274,10 +274,18 @@ export function useHostViewSettings(args: {
   // Layout presets also reset shown properties; write settings first so refusal cannot leave the other layout’s preset.
   const setCardLayout = useCallback(
     (layout: 'detailed' | 'compact') => {
+      const updates = getWorktreeCardModeUpdates(layout === 'compact' ? 'Compact' : 'Default')
       if (!client) {
+        writeStoredWebCardLayoutFallback(hostId, updates.settings.compactWorktreeCards)
+        persistViewSettings(
+          {
+            worktreeCardProperties: updates.ui.worktreeCardProperties,
+            compactWorktreeCards: updates.settings.compactWorktreeCards
+          },
+          { cardLayoutPreset: true }
+        )
         return
       }
-      const updates = getWorktreeCardModeUpdates(layout === 'compact' ? 'Compact' : 'Default')
       void (async () => {
         try {
           const reply = await hostCardLayoutWrite.request(client, updates.settings)

@@ -3,7 +3,7 @@ import { OrcaHookTrustDrawer } from '../components/hook-trust/OrcaHookTrustDrawe
 import { useAutomationRuns, type AutomationRunScope } from './use-automation-runs'
 import { useState, type ReactNode } from 'react'
 import { useAutomationCreateAttempt } from './use-automation-create-attempt'
-import { ScrollView, View } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
 import type { ExecutionHostId } from '../../../src/shared/execution-host/execution-host'
 import { toAutomationOwnerPrecondition } from '../../../src/shared/automations/ownership/automation-owner-precondition'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -290,6 +290,13 @@ export function AutomationManager(props: {
           runsTab && { paddingBottom: Math.max(runFilters.barHeight - insets.bottom, 0) }
         ]}
         keyboardShouldPersistTaps="handled"
+        nativeID={`orca-automations-tabpanel-${tab}`}
+        {...(Platform.OS === 'web'
+          ? ({
+              role: 'tabpanel',
+              'aria-labelledby': `orca-automations-tabpanel-tab-${tab}`
+            } as object)
+          : undefined)}
       >
         {notes(loadFailed)}
         {loadFailed ? null : runsTab ? (

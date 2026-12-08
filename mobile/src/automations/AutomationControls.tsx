@@ -75,6 +75,7 @@ export function AutomationTabs(props: {
     <MobileSegmentedControl
       fill
       tabs
+      panelIdPrefix="orca-automations-tabpanel"
       style={styles.tabs}
       segments={[
         { value: 'automations', label: t('automations.mobile.automations', 'Automations') },

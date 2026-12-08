@@ -44,6 +44,8 @@ type Props<Value extends string> = {
   disabled?: boolean
   /** The segments switch the content below, so screen readers hear tabs instead of radio buttons. */
   tabs?: boolean
+  /** Optional prefix used on web to emit aria-controls={`${panelIdPrefix}-${value}`} and id={`${panelIdPrefix}-tab-${value}`} on tabs. */
+  panelIdPrefix?: string
   /** Accessible name for the radiogroup or tablist container. */
   accessibilityLabel?: string
   /** Give each segment a 44 pt target within the track, including in a clipped scroll view. */
@@ -206,6 +208,12 @@ export function MobileSegmentedControl<Value extends string>(props: Props<Value>
         }}
         // The page drops accessibilityState.selected without emitting aria-selected; set both.
         aria-selected={props.tabs ? active : undefined}
+        {...(Platform.OS === 'web' && props.tabs && props.panelIdPrefix
+          ? ({
+              id: `${props.panelIdPrefix}-tab-${segment.value}`,
+              'aria-controls': `${props.panelIdPrefix}-${segment.value}`
+            } as object)
+          : undefined)}
         disabled={props.disabled}
         accessibilityLabel={segment.accessibilityLabel ?? segment.label}
         testID={props.testIDPrefix ? `${props.testIDPrefix}${segment.value}` : undefined}
