@@ -1,0 +1,27 @@
+mobile/src/components/controls/MobileSegmentedControl.tsx
+  s_c91c35678c95f1::t_b52a82a1d8e45d 47-48
+  s_c91c35678c95f1::t_eb69b94abe564d 211-216
+mobile/src/host-screen/view-settings/use-host-view-settings.ts
+  s_c91c35678c95f1::t_9a8f3d0f3b7e48 277,279-286
+mobile/src/automations/AutomationControls.tsx
+  s_c91c35678c95f1::t_d82795375366a8 78
+mobile/src/automations/AutomationManager.tsx
+  s_c91c35678c95f1::t_7a54e8de8228de 6
+  s_c91c35678c95f1::t_09e80740b1a655 293-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "58e3eb494c6ac69be59292cfbc1eeb8447f2112b",
+  "prompts": {},
+  "sessions": {
+    "s_c91c35678c95f1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ebc150e0-58fd-4240-a222-bbafce88ae59",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "linshengsheng <linshengsheng@bytedance.com>"
+    }
+  }
+}
