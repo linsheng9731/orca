@@ -281,6 +281,9 @@ function LiveInputField({
       blurOnSubmit={false}
       editable={canSend}
       importantForAutofill="no"
+      {...(Platform.OS === 'web'
+        ? ({ dataSet: { orcaLiveTerminalInput: 'true' } } as object)
+        : undefined)}
     />
   )
 }

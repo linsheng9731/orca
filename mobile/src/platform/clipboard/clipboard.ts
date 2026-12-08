@@ -1,4 +1,19 @@
 import { useMemo } from 'react'
+import { Platform } from 'react-native'
+
+async function canSilentlyProbeWebClipboard(): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return false
+  }
+  try {
+    const status = await navigator.permissions.query({
+      name: 'clipboard-read' as PermissionName
+    })
+    return status.state === 'granted'
+  } catch {
+    return false
+  }
+}
 
 // Expose a hook for the web sibling’s bridge context; reject failed writes so callers cannot show Copied for a write that never landed.
 export type ClipboardWriter = { writeText: (value: string) => Promise<void> }
@@ -40,6 +55,10 @@ export function useClipboardReader(): ClipboardReader {
         await (await import('expo-clipboard')).getImageAsync({ format: 'png' }),
       // Treat probe failures as maybe-present and let actual reads report errors; start both probes before awaiting to avoid serial IPC latency.
       contents: async () => {
+        // Never trigger a browser clipboard-read permission prompt just by opening a chat on desktop web.
+        if (Platform.OS === 'web' && !(await canSilentlyProbeWebClipboard())) {
+          return { text: false, image: false }
+        }
         const Clipboard = await import('expo-clipboard')
         const [text, image] = await Promise.all([
           Clipboard.hasStringAsync().catch(() => false),

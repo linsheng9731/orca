@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -7,7 +8,7 @@ import {
   type Dispatch,
   type SetStateAction
 } from 'react'
-import { FlatList, View } from 'react-native'
+import { FlatList, Platform, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft, FolderOpen, X } from 'lucide-react-native'
 import {
@@ -19,6 +20,7 @@ import {
 } from '@tanstack/react-query'
 import { useWorkspaceExecutionHost } from '../../navigation/workspace-execution-host'
 import { useWorkspaceRouteHandoff } from '../../navigation/workspace-route-handoff'
+import { useBackClaim } from '../../navigation/use-back-claim'
 import { useHostQueries, useHostQuery } from '../../query/host-query'
 import { hostQueryKey, hostScopeKey } from '../../query/host-query-key'
 import { hostScreenState } from '../../query/host-query-screen-state'
@@ -178,6 +180,27 @@ export function MobileFileExplorerPanel(props: {
   const [filterBarHeight, setFilterBarHeight] = useState(0)
   const insets = useSafeAreaInsets()
   const worktreeLabel = getWorktreeLabel(name, worktreeId, t)
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || embedded || typeof document === 'undefined') {
+      return undefined
+    }
+    const previous = document.title
+    const filesTitle = t('files.fileExplorerPanel.title', 'Files')
+    document.title = worktreeLabel ? `${filesTitle} — ${worktreeLabel} — Orca` : `${filesTitle} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [embedded, t, worktreeLabel])
+
+  useBackClaim(
+    Platform.OS === 'web' && !embedded
+      ? () => {
+          router.back()
+          return true
+        }
+      : null
+  )
 
   const host = { hostId, client }
   const rootQuery = useHostQuery(fileDirectoryQuery, host, target, ROOT)

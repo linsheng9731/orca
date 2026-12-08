@@ -11,6 +11,7 @@ import {
   ListRow,
   SectionHeader
 } from '../list/ListGroup'
+import { WebRadioGroup } from '../list/WebRadioGroup'
 import { MobileSearchField } from '../controls/MobileSearchField'
 import { SheetHeader } from '../nav-bar/SheetHeader'
 
@@ -36,11 +37,19 @@ type Props<T extends string = string> = {
   onAfterClose?: () => void
   zIndex?: number
   searchable?: boolean
+  selectOnFocus?: boolean
 }
 
 type PickerModalContentProps<T extends string = string> = Pick<
   Props<T>,
-  'options' | 'selected' | 'onSelect' | 'onLongSelect' | 'onClose' | 'searchable'
+  | 'title'
+  | 'options'
+  | 'selected'
+  | 'onSelect'
+  | 'onLongSelect'
+  | 'onClose'
+  | 'searchable'
+  | 'selectOnFocus'
 >
 
 export function PickerModal<T extends string = string>({
@@ -54,31 +63,36 @@ export function PickerModal<T extends string = string>({
   onClose,
   onAfterClose,
   zIndex,
-  searchable
+  searchable,
+  selectOnFocus
 }: Props<T>) {
   return (
     <BottomDrawer visible={visible} onClose={onClose} onAfterClose={onAfterClose} zIndex={zIndex}>
       <SheetHeader title={title} subtitle={subtitle || undefined} />
 
       <PickerModalContent
+        title={title}
         options={options}
         selected={selected}
         onSelect={onSelect}
         onLongSelect={onLongSelect}
         onClose={onClose}
         searchable={searchable}
+        selectOnFocus={selectOnFocus}
       />
     </BottomDrawer>
   )
 }
 
 function PickerModalContent<T extends string = string>({
+  title,
   options,
   selected,
   onSelect,
   onLongSelect,
   onClose,
-  searchable
+  searchable,
+  selectOnFocus
 }: PickerModalContentProps<T>) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
@@ -101,6 +115,7 @@ function PickerModalContent<T extends string = string>({
       sections.push({ title: opt.section, options: [opt] })
     }
   }
+  const enabledOptions = visibleOptions.filter((opt) => !opt.disabled)
   return (
     <View style={styles.content}>
       {searchable ? (
@@ -110,41 +125,54 @@ function PickerModalContent<T extends string = string>({
           placeholder={t('automations.mobile.searchOptions', 'Search options')}
         />
       ) : null}
-      {sections.map((section, index) => (
-        <View key={section.options[0]?.value}>
-          {section.title !== undefined ? (
-            <SectionHeader title={section.title} first={index === 0} />
-          ) : null}
-          <ListGroup separatorInset={hasIcons ? LIST_LEADING_INSET : LIST_ROW_PADDING}>
-            {section.options.map((opt) => {
-              const isSelected = opt.value === selected
-              return (
-                <ListRow
-                  key={opt.value}
-                  title={opt.label}
-                  subtitle={opt.subtitle}
-                  leading={opt.renderIcon?.(isSelected)}
-                  selected={isSelected}
-                  disabled={opt.disabled}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    onSelect(opt.value)
-                    onClose()
-                  }}
-                  onLongPress={
-                    onLongSelect
-                      ? () => {
-                          onLongSelect(opt.value)
-                          onClose()
-                        }
-                      : undefined
-                  }
-                />
-              )
-            })}
-          </ListGroup>
-        </View>
-      ))}
+      <WebRadioGroup
+        label={title}
+        dependencyKey={`${selected}:${visibleOptions.length}`}
+        selectOnFocus={selectOnFocus ?? selected !== ''}
+        onSelectRadio={(index) => {
+          const opt = enabledOptions[index]
+          if (opt) {
+            onSelect(opt.value)
+          }
+        }}
+        style={styles.content}
+      >
+        {sections.map((section, index) => (
+          <View key={section.options[0]?.value}>
+            {section.title !== undefined ? (
+              <SectionHeader title={section.title} first={index === 0} />
+            ) : null}
+            <ListGroup separatorInset={hasIcons ? LIST_LEADING_INSET : LIST_ROW_PADDING}>
+              {section.options.map((opt) => {
+                const isSelected = opt.value === selected
+                return (
+                  <ListRow
+                    key={opt.value}
+                    title={opt.label}
+                    subtitle={opt.subtitle}
+                    leading={opt.renderIcon?.(isSelected)}
+                    selected={isSelected}
+                    disabled={opt.disabled}
+                    accessibilityRole="radio"
+                    onPress={() => {
+                      onSelect(opt.value)
+                      onClose()
+                    }}
+                    onLongPress={
+                      onLongSelect
+                        ? () => {
+                            onLongSelect(opt.value)
+                            onClose()
+                          }
+                        : undefined
+                    }
+                  />
+                )
+              })}
+            </ListGroup>
+          </View>
+        ))}
+      </WebRadioGroup>
     </View>
   )
 }

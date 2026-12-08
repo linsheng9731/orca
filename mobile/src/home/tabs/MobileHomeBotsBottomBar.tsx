@@ -49,6 +49,8 @@ export function MobileHomeBotsBottomBar(props: {
   filter: HomeBotsFilter
   onFilterChange: (filter: HomeBotsFilter) => void
   onCoveredHeightChange: (height: number) => void
+  inline?: boolean
+  maxWidth?: number
 }) {
   const t = useMobileTranslation()
   const [showFilters, setShowFilters] = useState(false)
@@ -56,6 +58,8 @@ export function MobileHomeBotsBottomBar(props: {
   return (
     <>
       <BottomSearchBar
+        inline={props.inline}
+        maxWidth={props.maxWidth}
         value={props.query}
         onChangeText={props.onQueryChange}
         placeholder={t('home.bots.search', 'Search bots')}

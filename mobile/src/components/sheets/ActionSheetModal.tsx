@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, View, Text } from 'react-native'
+import { Platform, ActivityIndicator, Pressable, View, Text } from 'react-native'
 import { Edit3, Trash2, type LucideIcon } from 'lucide-react-native'
 import { radii, spacing, type, typography } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -7,6 +7,7 @@ import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { BottomDrawer } from '../bottom-drawer/BottomDrawer'
 import { SheetHeader } from '../nav-bar/SheetHeader'
 import { LIST_LEADING_INSET, LIST_ROW_PADDING, ListGroup, ListRow } from '../list/ListGroup'
+import { WebRadioGroup } from '../list/WebRadioGroup'
 
 export type ActionSheetAction = {
   id?: string
@@ -147,6 +148,7 @@ export function ActionSheetContent({
               <Text
                 style={styles.title}
                 numberOfLines={1}
+                accessibilityRole="header"
                 accessibilityLabel={titleAccessibilityLabel}
               >
                 {title}
@@ -159,49 +161,71 @@ export function ActionSheetContent({
 
       {children}
 
-      {groups.map((group, index) => (
-        <ListGroup
-          key={group.key}
-          separatorInset={LIST_LEADING_INSET}
-          style={centered ? styles.titledGroup : index > 0 ? styles.laterGroup : undefined}
-        >
-          {group.actions.map((action) => {
-            const Icon = iconForAction(action.label, action.destructive, action.icon)
-            return (
-              <ListRow
-                key={action.id ?? action.label}
-                title={action.label}
-                subtitle={action.hint}
-                value={action.status}
-                leading={
-                  action.renderIcon?.() ?? (
-                    <Icon
-                      size={16}
-                      color={action.destructive ? colors.statusRed : colors.textSecondary}
-                    />
-                  )
+      {groups.map((group, index) => {
+        const isChoiceGroup = group.actions.some((action) => action.checked !== undefined)
+        const groupLabel =
+          (typeof title === 'string' && title.trim()) || titleAccessibilityLabel || 'Options'
+        const rows = group.actions.map((action) => {
+          const Icon = iconForAction(action.label, action.destructive, action.icon)
+          return (
+            <ListRow
+              key={action.id ?? action.label}
+              title={action.label}
+              subtitle={action.hint}
+              value={action.status}
+              leading={
+                action.renderIcon?.() ?? (
+                  <Icon
+                    size={16}
+                    color={action.destructive ? colors.statusRed : colors.textSecondary}
+                  />
+                )
+              }
+              accessory={
+                action.loading ? (
+                  <ActivityIndicator size="small" color={colors.textSecondary} />
+                ) : undefined
+              }
+              selected={isChoiceGroup ? Boolean(action.checked) : action.checked ? true : undefined}
+              navigates={action.navigates}
+              destructive={action.destructive}
+              disabled={action.disabled}
+              busy={action.loading}
+              onPress={() => {
+                action.onPress()
+                if (!action.skipAutoClose && onClose) {
+                  onClose()
                 }
-                accessory={
-                  action.loading ? (
-                    <ActivityIndicator size="small" color={colors.textSecondary} />
-                  ) : undefined
-                }
-                selected={action.checked ? true : undefined}
-                navigates={action.navigates}
-                destructive={action.destructive}
-                disabled={action.disabled}
-                busy={action.loading}
-                onPress={() => {
-                  action.onPress()
-                  if (!action.skipAutoClose && onClose) {
-                    onClose()
-                  }
-                }}
-              />
-            )
-          })}
-        </ListGroup>
-      ))}
+              }}
+            />
+          )
+        })
+        const list = (
+          <ListGroup
+            key={group.key}
+            separatorInset={LIST_LEADING_INSET}
+            style={centered ? styles.titledGroup : index > 0 ? styles.laterGroup : undefined}
+          >
+            {rows}
+          </ListGroup>
+        )
+        if (Platform.OS === 'web' && isChoiceGroup) {
+          const depKey = group.actions
+            .map((a) => `${a.id ?? a.label}:${a.checked ? '1' : '0'}`)
+            .join('|')
+          return (
+            <WebRadioGroup
+              key={group.key}
+              label={groupLabel}
+              dependencyKey={depKey}
+              selectOnFocus={false}
+            >
+              {list}
+            </WebRadioGroup>
+          )
+        }
+        return list
+      })}
       {cancelLabel && onClose ? (
         <ListGroup
           style={centered ? styles.titledGroup : groups.length > 0 ? styles.laterGroup : undefined}

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Pressable } from 'react-native'
+import { Platform, Pressable } from 'react-native'
 import Animated, {
   interpolate,
   interpolateColor,
@@ -71,8 +71,25 @@ export function MobileSwitch({
     [progress, thumbOff, thumbOn]
   )
 
+  const webKeyProps =
+    Platform.OS === 'web'
+      ? ({
+          onKeyDown: (event: { key?: string; preventDefault?: () => void }) => {
+            if (disabled) {
+              return
+            }
+            if (event.key === ' ' || event.key === 'Spacebar') {
+              event.preventDefault?.()
+              triggerSelection()
+              onValueChange(!value)
+            }
+          }
+        } as Record<string, unknown>)
+      : undefined
+
   return (
     <Pressable
+      {...webKeyProps}
       onPress={() => {
         triggerSelection()
         onValueChange(!value)

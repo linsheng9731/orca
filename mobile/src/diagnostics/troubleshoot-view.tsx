@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { View, ScrollView, ActivityIndicator, type HostInstance } from 'react-native'
+import { useEffect, type ReactNode } from 'react'
+import { Platform, View, ScrollView, ActivityIndicator, type HostInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CheckCircle2, RefreshCw, XCircle, AlertTriangle } from 'lucide-react-native'
 import { spacing } from '../theme/mobile-theme'
@@ -8,6 +8,11 @@ import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import { troubleshootCommonIssues } from './troubleshoot-common-issues'
 import { troubleshootScreenStylesSheet } from './troubleshoot-screen-styles'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useBackClaim } from '../navigation/use-back-claim'
+import {
+  rememberWebRouteReturnFocus,
+  useRestoreWebRouteFocus
+} from '../navigation/web-route-focus'
 import {
   SettingsNavBar,
   SettingsSection,
@@ -62,6 +67,7 @@ export function TroubleshootView({
   const settingsScreenStyles = useThemedStyles(settingsScreenStylesSheet)
   const t = useMobileTranslation()
   const insets = useSafeAreaInsets()
+  useRestoreWebRouteFocus('troubleshoot')
   const problems = checks.filter((check) => check.status === 'fail').length
   const summary =
     diagnosticStatus !== 'done'
@@ -73,13 +79,29 @@ export function TroubleshootView({
           : t('diagnostics.troubleshootView.problems_other', '{{count}} problems', {
               count: problems
             })
+  const title = t('diagnostics.troubleshootView.title', 'Troubleshooting')
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || !title) {
+      return
+    }
+    const previous = document.title
+    document.title = `${title} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [title])
+  useBackClaim(
+    Platform.OS === 'web'
+      ? () => {
+          onBack()
+          return true
+        }
+      : null
+  )
   const running = diagnosticStatus === 'running'
   return (
     <View ref={rootRef} style={[settingsScreenStyles.container, { paddingTop: insets.top }]}>
-      <SettingsNavBar
-        title={t('diagnostics.troubleshootView.title', 'Troubleshooting')}
-        onBack={onBack}
-      />
+      <SettingsNavBar title={title} onBack={onBack} />
 
       <ScrollView
         style={styles.scroll}
@@ -120,9 +142,16 @@ export function TroubleshootView({
         <SettingsSection>
           <ListRow
             key="log"
+            testID="troubleshoot-connection-log-row"
             title={t('diagnostics.troubleshootView.connectionLog', 'Connection log')}
             navigates
-            onPress={onConnectionLog}
+            onPress={() => {
+              rememberWebRouteReturnFocus(
+                'troubleshoot',
+                '[data-testid="troubleshoot-connection-log-row"]'
+              )
+              onConnectionLog()
+            }}
           />
         </SettingsSection>
 
@@ -132,9 +161,16 @@ export function TroubleshootView({
           {troubleshootCommonIssues(t, hostEndpoints).map((issue) => (
             <ListRow
               key={issue.id}
+              testID={`troubleshoot-issue-${issue.id}`}
               title={issue.title}
               navigates
-              onPress={() => onIssue(issue.id)}
+              onPress={() => {
+                rememberWebRouteReturnFocus(
+                  'troubleshoot',
+                  `[data-testid="troubleshoot-issue-${issue.id}"]`
+                )
+                onIssue(issue.id)
+              }}
             />
           ))}
         </SettingsSection>

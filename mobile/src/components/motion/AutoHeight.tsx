@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
   runOnJS,
@@ -43,6 +43,7 @@ export function AutoHeight({ children, maxHeight, open = true }: AutoHeightProps
   }
   const height = useSharedValue(0)
   const contentHeight = useRef(0)
+  const frameDomRef = useRef<HTMLElement | null>(null)
   // The page bundle has no worklet plugin, so web mappers read only the dependency list.
   const frameStyle = useAnimatedStyle(
     () => (measured ? { height: height.value } : {}),
@@ -62,7 +63,16 @@ export function AutoHeight({ children, maxHeight, open = true }: AutoHeightProps
   }, [height, measured, open, reducedMotion])
 
   return (
-    <Animated.View style={[styles.frame, frameStyle]}>
+    <Animated.View
+      ref={
+        Platform.OS === 'web'
+          ? (node: unknown) => {
+              frameDomRef.current = node as HTMLElement | null
+            }
+          : undefined
+      }
+      style={[styles.frame, frameStyle]}
+    >
       <View
         style={[
           measured ? styles.contentMeasured : null,
@@ -72,7 +82,15 @@ export function AutoHeight({ children, maxHeight, open = true }: AutoHeightProps
           const next = event.nativeEvent.layout.height
           contentHeight.current = next
           if (!measured) {
-            height.value = open ? next : 0
+            if (open && next <= 0) {
+              return
+            }
+            const initial = open ? next : 0
+            height.value = initial
+            // Seed DOM height synchronously before content switches to position:absolute so web never collapses to 0px while Reanimated schedules its style commit.
+            if (Platform.OS === 'web' && frameDomRef.current) {
+              frameDomRef.current.style.height = `${initial}px`
+            }
             setMeasured(true)
             return
           }

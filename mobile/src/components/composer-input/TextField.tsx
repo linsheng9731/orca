@@ -1,5 +1,6 @@
-import { useCallback, useRef, type ReactNode, type Ref } from 'react'
+import { useCallback, useRef, useState, type ReactNode, type Ref } from 'react'
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -39,7 +40,9 @@ export function TextField({
 }: TextFieldProps): React.JSX.Element {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
+  const [focused, setFocused] = useState(false)
   const ownInputRef = useRef<TextInputInstance>(null)
+  const { onFocus, onBlur, ...restInputProps } = inputProps
   const bindInputRef = useCallback(
     (node: TextInputInstance | null) => {
       ownInputRef.current = node
@@ -55,6 +58,9 @@ export function TextField({
   )
   return (
     <View
+      {...(Platform.OS === 'web' && focused
+        ? ({ dataSet: { orcaFieldFocus: 'true' } } as object)
+        : undefined)}
       style={[
         styles.field,
         label ? styles.labelledField : null,
@@ -86,7 +92,15 @@ export function TextField({
         selectionColor={colors.accentBlue}
         style={[styles.fieldText, monospace && styles.mono]}
         accessibilityLabel={label}
-        {...inputProps}
+        {...restInputProps}
+        onFocus={(e) => {
+          setFocused(true)
+          onFocus?.(e)
+        }}
+        onBlur={(e) => {
+          setFocused(false)
+          onBlur?.(e)
+        }}
       />
       {trailing}
     </View>

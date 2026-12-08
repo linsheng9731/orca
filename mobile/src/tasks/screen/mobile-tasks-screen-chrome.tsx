@@ -1,13 +1,14 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ConnectionPresentationModel } from '../screen-state/use-mobile-tasks-connection-presentation'
 import { NavBar } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
 import { PullDownMenu } from '../../components/nav-bar/PullDownMenu'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { ChevronLeft, Ellipsis, RefreshCw } from 'lucide-react-native'
 import { useHostProfile } from '../../host-catalog/use-host-profile'
 import { useHostDisplay } from '../../host-descriptors/use-host-display'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
+import { useBackClaim } from '../../navigation/use-back-claim'
 import { useRefreshHint } from '../../query/refresh-hint'
 
 // Back, Tasks and ⋯ only: filters live in the bar's filter sheet, search at the bottom.
@@ -39,6 +40,25 @@ function MobileTasksNavBar({ model }: { model: ConnectionPresentationModel }) {
   const hostTitle = useHostDisplay(host).title
   const menuAnchor = useRef(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const tasksTitle = t('tasks.screenChrome.title', 'Tasks')
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const previous = document.title
+    document.title = `${tasksTitle} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [tasksTitle])
+  useBackClaim(
+    Platform.OS === 'web' && !menuOpen
+      ? () => {
+          router.back()
+          return true
+        }
+      : null
+  )
   return (
     <>
       <NavBar
@@ -50,7 +70,7 @@ function MobileTasksNavBar({ model }: { model: ConnectionPresentationModel }) {
             accessibilityLabel={t('common.back', 'Back')}
           />
         }
-        title={t('tasks.screenChrome.title', 'Tasks')}
+        title={tasksTitle}
         // The host's name alone, as Automations and MCP show it; blank until it loads, never "Host".
         subtitle={host ? hostTitle : ''}
         trailing={

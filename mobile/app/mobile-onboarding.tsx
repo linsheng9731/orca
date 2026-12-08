@@ -1,5 +1,13 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { Animated, BackHandler, Easing, Text, View, type LayoutChangeEvent } from 'react-native'
+import {
+  Animated,
+  BackHandler,
+  Easing,
+  Platform,
+  Text,
+  View,
+  type LayoutChangeEvent
+} from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { OrcaLogo } from '../src/components/icons/OrcaLogo'
@@ -61,6 +69,9 @@ function MobileOnboardingFlow({
   // Block Android hardware Back too; stack gesture settings alone cannot require every onboarding choice.
   useFocusEffect(
     useCallback(() => {
+      if (Platform.OS === 'web') {
+        return
+      }
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => true)
       return () => subscription.remove()
     }, [])

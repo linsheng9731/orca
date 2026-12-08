@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { View, ScrollView, ActivityIndicator } from 'react-native'
+import { Platform, View, ScrollView, ActivityIndicator } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { ChevronLeft, RefreshCw } from 'lucide-react-native'
@@ -41,6 +41,8 @@ import { TransientToast, useTransientToast } from '../components/feedback/Transi
 import { NavBar } from '../components/nav-bar/NavBar'
 import { NavBarButton, NavBarButtonOnSheetContext } from '../components/nav-bar/NavBarButton'
 import { ListGroup, SectionHeader, ListRow } from '../components/list/ListGroup'
+import { WebRadioGroup } from '../components/list/WebRadioGroup'
+import { useBackClaim } from '../navigation/use-back-claim'
 import { useRouteHandoff } from '../navigation/route-handoff'
 import { useMobileAccountsSnapshot } from './use-mobile-accounts-snapshot'
 import { ProviderAccountSections } from './provider-account-sections'
@@ -136,6 +138,26 @@ export function MobileAccountsScreen() {
     onNotice: setNotice
   })
 
+  const accountsTitle = t('accounts.screen.title', 'Accounts')
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const previous = document.title
+    document.title = `${accountsTitle} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [accountsTitle])
+  useBackClaim(
+    Platform.OS === 'web' && !notice && !codexResetConfirmation
+      ? () => {
+          router.back()
+          return true
+        }
+      : null
+  )
+
   useFocusEffect(
     useCallback(() => {
       setClockEnabled(true)
@@ -224,102 +246,120 @@ export function MobileAccountsScreen() {
     // Stored rows may name a selection or Codex target the desktop has since changed.
     const switchBlocked = busyAccountId !== null || resettingCodex || !live
     const spinner = <ActivityIndicator size="small" color={colors.textSecondary} />
+    const providerLabel = getProviderDisplayName(provider)
+    const radioList = (
+      <ListGroup>
+        {/* A blocked row drops its press instead of dimming, so the picked one keeps full contrast. */}
+        <ListRow
+          key="default"
+          title={t('accounts.screen.default', 'System default')}
+          subtitle={t('accounts.screen.agentLogin', "Use the agent's own login")}
+          detail={
+            hasActiveProviderUsage(sysUsage.limits) ? (
+              <ProviderUsageWindows
+                limits={sysUsage.limits}
+                now={now}
+                isFetching={sysUsage.isFetching}
+                showEmptyWindows
+              />
+            ) : undefined
+          }
+          accessory={busyAccountId === `${provider}:default` ? spinner : undefined}
+          selected={activeAccountId === null}
+          onPress={switchBlocked ? undefined : () => void selectAccount(provider, null)}
+        />
+        {accounts.orderedAccounts[provider].map((account) => {
+          const isActive = activeAccountId === account.id
+          const inactiveEntry = !isActive
+            ? getInactiveProviderUsage(snapshot, provider, account.id)
+            : null
+          const usage = readingFor(account)
+          const isFetching =
+            (isActive && activeUsage?.status === 'fetching') ||
+            (!isActive && inactiveEntry?.isFetching === true)
+          const title = getManagedAccountPrimaryLabel(account)
+          // Codex logins can share an email across workspaces; desktop tells them apart the same way.
+          const detail =
+            provider === 'codex' ? getCodexAccountDisplayDetail(account, state.accounts) : null
+          const signedOutRow = signIn.rowFor(provider, account, activeAccountId, snapshot)
+          const { signedOut, offerSignIn } = signedOutRow
+          return (
+            <ListRow
+              key={account.id}
+              title={title}
+              titleEllipsis="email"
+              subtitle={
+                [title === account.email ? null : account.email, detail, signedOutRow.note]
+                  .filter(Boolean)
+                  .join(' · ') || undefined
+              }
+              {...signedOutRow.props}
+              accessibilityLabel={signedOutRow.label(
+                provider === 'codex'
+                  ? getCodexAccountDisplayLabel(account, state.accounts)
+                  : getManagedAccountInlineLabel(account)
+              )}
+              // A signed-out account has no usage to show until it signs in again.
+              detail={
+                signedOut ? undefined : (
+                  <>
+                    <ProviderUsageWindows
+                      limits={usage}
+                      now={now}
+                      isFetching={isFetching}
+                      showEmptyWindows
+                    />
+                    {usage ? <UsageStatusNote limits={usage} /> : null}
+                  </>
+                )
+              }
+              accessory={busyAccountId === account.id ? spinner : undefined}
+              selected={isActive}
+              onPress={
+                offerSignIn
+                  ? () => signIn.start({ provider, accountId: account.id })
+                  : switchBlocked || signedOut
+                    ? undefined
+                    : isActive
+                      ? Platform.OS === 'web'
+                        ? () => {}
+                        : undefined
+                      : () => void selectAccount(provider, account.id)
+              }
+            />
+          )
+        })}
+        {signIn.addRow(provider, state.accounts)}
+        {resetCredit && codexResetSupported && resetScope && connState === 'connected' ? (
+          <CodexResetCreditAction
+            key="codex-reset"
+            summary={resetCredit}
+            scopeLabel={resetScopeLabel}
+            busy={resettingCodex}
+            disabled={resettingCodex || busyAccountId !== null || connState !== 'connected'}
+            onPress={confirmCodexReset}
+          />
+        ) : null}
+      </ListGroup>
+    )
     return (
       <View>
         <SectionHeader
-          title={getProviderDisplayName(provider)}
+          title={providerLabel}
           icon={<Icon size={14} />}
           first={provider === 'claude'}
         />
-        <ListGroup>
-          {/* A blocked row drops its press instead of dimming, so the picked one keeps full contrast. */}
-          <ListRow
-            key="default"
-            title={t('accounts.screen.default', 'System default')}
-            subtitle={t('accounts.screen.agentLogin', "Use the agent's own login")}
-            detail={
-              hasActiveProviderUsage(sysUsage.limits) ? (
-                <ProviderUsageWindows
-                  limits={sysUsage.limits}
-                  now={now}
-                  isFetching={sysUsage.isFetching}
-                  showEmptyWindows
-                />
-              ) : undefined
-            }
-            accessory={busyAccountId === `${provider}:default` ? spinner : undefined}
-            selected={activeAccountId === null}
-            onPress={switchBlocked ? undefined : () => void selectAccount(provider, null)}
-          />
-          {accounts.orderedAccounts[provider].map((account) => {
-            const isActive = activeAccountId === account.id
-            const inactiveEntry = !isActive
-              ? getInactiveProviderUsage(snapshot, provider, account.id)
-              : null
-            const usage = readingFor(account)
-            const isFetching =
-              (isActive && activeUsage?.status === 'fetching') ||
-              (!isActive && inactiveEntry?.isFetching === true)
-            const title = getManagedAccountPrimaryLabel(account)
-            // Codex logins can share an email across workspaces; desktop tells them apart the same way.
-            const detail =
-              provider === 'codex' ? getCodexAccountDisplayDetail(account, state.accounts) : null
-            const signedOutRow = signIn.rowFor(provider, account, activeAccountId, snapshot)
-            const { signedOut, offerSignIn } = signedOutRow
-            return (
-              <ListRow
-                key={account.id}
-                title={title}
-                titleEllipsis="email"
-                subtitle={
-                  [title === account.email ? null : account.email, detail, signedOutRow.note]
-                    .filter(Boolean)
-                    .join(' · ') || undefined
-                }
-                {...signedOutRow.props}
-                accessibilityLabel={signedOutRow.label(
-                  provider === 'codex'
-                    ? getCodexAccountDisplayLabel(account, state.accounts)
-                    : getManagedAccountInlineLabel(account)
-                )}
-                // A signed-out account has no usage to show until it signs in again.
-                detail={
-                  signedOut ? undefined : (
-                    <>
-                      <ProviderUsageWindows
-                        limits={usage}
-                        now={now}
-                        isFetching={isFetching}
-                        showEmptyWindows
-                      />
-                      {usage ? <UsageStatusNote limits={usage} /> : null}
-                    </>
-                  )
-                }
-                accessory={busyAccountId === account.id ? spinner : undefined}
-                selected={isActive}
-                onPress={
-                  offerSignIn
-                    ? () => signIn.start({ provider, accountId: account.id })
-                    : switchBlocked || isActive || signedOut
-                      ? undefined
-                      : () => void selectAccount(provider, account.id)
-                }
-              />
-            )
-          })}
-          {signIn.addRow(provider, state.accounts)}
-          {resetCredit && codexResetSupported && resetScope && connState === 'connected' ? (
-            <CodexResetCreditAction
-              key="codex-reset"
-              summary={resetCredit}
-              scopeLabel={resetScopeLabel}
-              busy={resettingCodex}
-              disabled={resettingCodex || busyAccountId !== null || connState !== 'connected'}
-              onPress={confirmCodexReset}
-            />
-          ) : null}
-        </ListGroup>
+        {Platform.OS === 'web' ? (
+          <WebRadioGroup
+            label={providerLabel}
+            dependencyKey={`${activeAccountId ?? 'default'}:${accounts.orderedAccounts[provider].length}:${switchBlocked ? 1 : 0}`}
+            selectOnFocus={false}
+          >
+            {radioList}
+          </WebRadioGroup>
+        ) : (
+          radioList
+        )}
       </View>
     )
   }
@@ -344,7 +384,8 @@ export function MobileAccountsScreen() {
             <NavBarButton
               icon={refreshing ? RefreshingIcon : RefreshCw}
               onPress={() => void refresh()}
-              disabled={!client || refreshing || connState !== 'connected'}
+              busy={refreshing}
+              disabled={!client || connState !== 'connected'}
               accessibilityLabel={t('accounts.screen.refreshAccounts', 'Refresh accounts')}
             />
           }

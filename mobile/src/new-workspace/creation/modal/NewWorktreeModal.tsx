@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Keyboard } from 'react-native'
+import { Keyboard, Platform } from 'react-native'
 import { getComposerRepoWorktreeBranches } from '../../../../../src/shared/new-workspace/composer-branch-selection'
 import { getProjectIdentityKey } from '../../../../../src/shared/project/host-setup/project-host-setup-projection'
 import { shouldPreserveWorkspaceSourceOnRepoChange } from '../../../../../src/shared/new-workspace/workspace-source'
@@ -63,6 +63,19 @@ export function NewWorktreeModal(props: NewWorktreeModalProps) {
 
 function NewWorktreeModalContent(props: NewWorktreeModalProps) {
   const t = useMobileTranslation()
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !props.visible || typeof document === 'undefined') {
+      return undefined
+    }
+    const nextTitle = `${t('components.newWorktreeFormSheet.newWorkspace', 'New workspace')} — Orca`
+    const previous = document.title
+    document.title = nextTitle
+    return () => {
+      if (document.title === nextTitle && previous && previous !== nextTitle) {
+        document.title = previous
+      }
+    }
+  }, [props.visible, t])
   const {
     visible,
     client: desktopClient,

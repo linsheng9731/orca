@@ -6,9 +6,12 @@ import { MobileBotGroupTranscript } from './MobileBotGroupTranscript'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { MobileBotGroupReader, useMobileBotGroupSessions } from './MobileBotGroupTurns'
 import { useMemo, useState } from 'react'
-import { Keyboard, View } from 'react-native'
-import { ChevronLeft, Ellipsis, ListChecks } from 'lucide-react-native'
+import { Keyboard, Platform, View } from 'react-native'
+import { useRouter } from 'expo-router'
+import { ChevronLeft, Ellipsis, ListChecks, PanelLeft } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useResponsiveLayout } from '../layout/responsive-layout'
+import { useHostSidebarReveal } from '../layout/host-sidebar-reveal'
 import { useMobileSessionKeyboardLift } from '../terminal/session/input-controls/use-mobile-session-keyboard-lift'
 import { useRouteHandoff } from '../navigation/route-handoff'
 import { useHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
@@ -80,6 +83,10 @@ export function MobileBotGroupRoom({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const router = useRouteHandoff()
+  const expoRouter = useRouter()
+  const { isWideLayout } = useResponsiveLayout()
+  const revealSidebar = useHostSidebarReveal()
+  const isDesktopWide = Platform.OS === 'web' && isWideLayout
   const insets = useSafeAreaInsets()
   // The page draws under the keyboard, so the composer rises by what it covers, as a chat's does.
   const keyboardLift = useMobileSessionKeyboardLift(insets.bottom)
@@ -159,6 +166,7 @@ export function MobileBotGroupRoom({
   }
   const workingCount =
     group?.members.filter((member) => sessions.get(member.sessionId)?.isWorking).length ?? 0
+  const groupUnavailable = data === null && Boolean(error)
   return (
     <View
       style={[
@@ -182,11 +190,20 @@ export function MobileBotGroupRoom({
       ))}
       <NavBar
         leading={
-          <NavBarButton
-            icon={ChevronLeft}
-            accessibilityLabel={t('bots.groups.back', 'Back')}
-            onPress={dictation.back}
-          />
+          revealSidebar ? (
+            <NavBarButton
+              testID="sidebar-show-button"
+              icon={PanelLeft}
+              accessibilityLabel={t('session.header.showSidebar', 'Show sidebar')}
+              onPress={revealSidebar}
+            />
+          ) : isDesktopWide ? undefined : (
+            <NavBarButton
+              icon={ChevronLeft}
+              accessibilityLabel={t('bots.groups.back', 'Back')}
+              onPress={dictation.back}
+            />
+          )
         }
         title={anyRoomGroup?.name ?? t('bots.groups.group', 'Group')}
         titleLeading={
@@ -200,21 +217,23 @@ export function MobileBotGroupRoom({
               : undefined
         }
         trailing={
-          <>
-            {itemsOnPhone ? (
+          groupUnavailable ? undefined : (
+            <>
+              {itemsOnPhone ? (
+                <NavBarButton
+                  icon={ListChecks}
+                  active={itemsOpen}
+                  accessibilityLabel={t('session.header.items', 'Items')}
+                  onPress={() => setItemsOpen(true)}
+                />
+              ) : null}
               <NavBarButton
-                icon={ListChecks}
-                active={itemsOpen}
-                accessibilityLabel={t('session.header.items', 'Items')}
-                onPress={() => setItemsOpen(true)}
+                icon={Ellipsis}
+                accessibilityLabel={t('bots.groups.groupActions', 'Group actions')}
+                onPress={() => setMenu('actions')}
               />
-            ) : null}
-            <NavBarButton
-              icon={Ellipsis}
-              accessibilityLabel={t('bots.groups.groupActions', 'Group actions')}
-              onPress={() => setMenu('actions')}
-            />
-          </>
+            </>
+          )
         }
       />
       {anyRoomGroup?.threads?.length || threadId ? (
@@ -232,6 +251,12 @@ export function MobileBotGroupRoom({
           roomId={roomId}
           data={data}
           members={faces}
+          error={error}
+          onRetry={() => {
+            setError(null)
+            transcript.refresh()
+          }}
+          onBack={() => expoRouter.replace('/')}
           onLoadEarlier={() => void transcript.loadEarlier()}
         >
           {(fontScale) =>
@@ -251,86 +276,99 @@ export function MobileBotGroupRoom({
             ))
           }
         </MobileBotGroupTranscript>
-        {group ? (
-          <MobileBotGroupApprovalDock {...{ group, bots, sessions }} composer={dockComposer} />
-        ) : null}
-        <MobileNativeChatInputLockStatus
-          lockReason="disconnected"
-          waitingText=""
-          hostOutage={outage}
-        />
-        <MobileNativeChatSendErrorBanner message={error} onDismiss={() => setError(null)} />
-        <MobileBotGroupDictationScope dictation={dictation} client={client}>
-          <MobileNativeChatComposer
-            {...dictation.mic}
-            value={draft}
-            onChangeText={setDraft}
-            draftScopeKey={composerDraft.key}
-            sendSurfaceId={`group:${roomId}`}
-            getSendCompletionGeneration={() => 0}
-            getComposerEditGeneration={composerDraft.getEditGeneration}
-            agent={readers.find((turn) => turn.sessionId === selectedMember?.sessionId)?.agent}
-            placeholder={t(
-              'bots.groups.composerPlaceholder',
-              'Message the group, @ to mention a bot'
-            )}
-            disabled={!connected}
-            onAttachImage={attachPhotos}
-            attachments={[...photos.images]}
-            onRemoveAttachment={photos.remove}
-            isAttaching={photos.uploading}
-            roomMentions={roomMentions}
-            roomReplies={
-              // The row's free width, so a long name truncates on the +'s line instead of wrapping.
-              <View style={styles.repliesSlot}>
-                <ModelPill
-                  primary={t('bots.groups.repliesValue', 'Replies: {{value0}}', {
-                    value0: audience
-                  })}
-                  warning={false}
-                  accessibleName={t('bots.groups.repliesValue', 'Replies: {{value0}}', {
-                    value0: audience
-                  })}
-                  disabled={!group || !connected}
-                  onPress={() => {
-                    setMenu('replies')
-                    // The tap kept the field focused, so the sheet closes the keyboard itself.
-                    Keyboard.dismiss()
-                  }}
-                />
-              </View>
+        {data === null && Boolean(error) ? null : (
+          <View
+            style={
+              isDesktopWide
+                ? { maxWidth: 860, width: '100%' as const, alignSelf: 'center' as const }
+                : undefined
             }
-            stop={workingCount > 0 ? { held: false, onStop: () => void stop() } : null}
-            onSend={async (text) => {
-              if (!group) {
-                return false
-              }
-              composerDraft.clearForSend(text)
-              const sent = photos.images
-              photos.clearSent(sent.map((image) => image.id))
-              try {
-                const result = groupSend.interpret(
-                  await groupSend.request(client, {
-                    groupId,
-                    revision: group.revision,
-                    threadId,
-                    messageId: randomV4Uuid(),
-                    text,
-                    ...(sent.length > 0 ? { images: sent.map((image) => image.path) } : {})
-                  })
-                )
-                apply({ kind: 'sent', message: result.message })
-                setError(null)
-                return true
-              } catch (error) {
-                composerDraft.restoreRefused(text)
-                photos.returnRefused(sent)
-                setError(botFailureMessage(error) ?? String(error))
-                return false
-              }
-            }}
-          />
-        </MobileBotGroupDictationScope>
+          >
+            {group ? (
+              <MobileBotGroupApprovalDock {...{ group, bots, sessions }} composer={dockComposer} />
+            ) : null}
+            <MobileNativeChatInputLockStatus
+              lockReason="disconnected"
+              waitingText=""
+              hostOutage={outage}
+            />
+            <MobileNativeChatSendErrorBanner
+              message={data === null ? null : error}
+              onDismiss={() => setError(null)}
+            />
+            <MobileBotGroupDictationScope dictation={dictation} client={client}>
+              <MobileNativeChatComposer
+                {...dictation.mic}
+                value={draft}
+                onChangeText={setDraft}
+                draftScopeKey={composerDraft.key}
+                sendSurfaceId={`group:${roomId}`}
+                getSendCompletionGeneration={() => 0}
+                getComposerEditGeneration={composerDraft.getEditGeneration}
+                agent={readers.find((turn) => turn.sessionId === selectedMember?.sessionId)?.agent}
+                placeholder={t(
+                  'bots.groups.composerPlaceholder',
+                  'Message the group, @ to mention a bot'
+                )}
+                disabled={!connected || !group}
+                onAttachImage={attachPhotos}
+                attachments={[...photos.images]}
+                onRemoveAttachment={photos.remove}
+                isAttaching={photos.uploading}
+                roomMentions={roomMentions}
+                roomReplies={
+                  // The row's free width, so a long name truncates on the +'s line instead of wrapping.
+                  <View style={styles.repliesSlot}>
+                    <ModelPill
+                      primary={t('bots.groups.repliesValue', 'Replies: {{value0}}', {
+                        value0: audience
+                      })}
+                      warning={false}
+                      accessibleName={t('bots.groups.repliesValue', 'Replies: {{value0}}', {
+                        value0: audience
+                      })}
+                      disabled={!group || !connected}
+                      onPress={() => {
+                        setMenu('replies')
+                        // The tap kept the field focused, so the sheet closes the keyboard itself.
+                        Keyboard.dismiss()
+                      }}
+                    />
+                  </View>
+                }
+                stop={workingCount > 0 ? { held: false, onStop: () => void stop() } : null}
+                onSend={async (text) => {
+                  if (!group) {
+                    return false
+                  }
+                  composerDraft.clearForSend(text)
+                  const sent = photos.images
+                  photos.clearSent(sent.map((image) => image.id))
+                  try {
+                    const result = groupSend.interpret(
+                      await groupSend.request(client, {
+                        groupId,
+                        revision: group.revision,
+                        threadId,
+                        messageId: randomV4Uuid(),
+                        text,
+                        ...(sent.length > 0 ? { images: sent.map((image) => image.path) } : {})
+                      })
+                    )
+                    apply({ kind: 'sent', message: result.message })
+                    setError(null)
+                    return true
+                  } catch (error) {
+                    composerDraft.restoreRefused(text)
+                    photos.returnRefused(sent)
+                    setError(botFailureMessage(error) ?? String(error))
+                    return false
+                  }
+                }}
+              />
+            </MobileBotGroupDictationScope>
+          </View>
+        )}
       </MobileNativeChatComposerMenuHost>
       <ActionSheetModal
         visible={menu === 'actions'}

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import {
+  Platform,
   Pressable,
   View,
   type StyleProp,
@@ -62,6 +63,9 @@ export function MobileSearchField({
   const styles = useThemedStyles(stylesSheet)
   const inputRef = useRef<TextInputInstance>(null)
   const clearVisible = showClear ?? value.length > 0
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const clearHandlerRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     if (!autoFocus || !editable) {
@@ -95,6 +99,29 @@ export function MobileSearchField({
       inputRef.current?.focus()
     })
   }
+  clearHandlerRef.current = handleClear
+
+  // On desktop web, pressing Escape clears an active search query before letting Escape dismiss outer modals.
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      return undefined
+    }
+    const input = inputRef.current as unknown as HTMLElement | null
+    if (!input) {
+      return undefined
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && valueRef.current.length > 0) {
+        event.preventDefault()
+        event.stopPropagation()
+        clearHandlerRef.current()
+      }
+    }
+    input.addEventListener('keydown', onKeyDown)
+    return () => {
+      input.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
 
   return (
     <TextField
@@ -128,12 +155,16 @@ export function MobileSearchField({
       showSoftInputOnFocus
       editable={editable}
       returnKeyType={returnKeyType}
+      blurOnSubmit={Platform.OS !== 'web'}
       onSubmitEditing={onSubmitEditing}
       onBlur={onBlur}
       onFocus={onFocus}
       style={[composerInputStyles.filledField, style]}
       clearButtonMode="never"
       accessibilityLabel={accessibilityLabel ?? placeholder}
+      {...(Platform.OS === 'web'
+        ? ({ dataSet: { orcaSearchInput: 'true' } } as object)
+        : undefined)}
     />
   )
 }

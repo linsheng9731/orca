@@ -1,7 +1,7 @@
 import { classifyMobileArtifact } from '../preview/mobile-artifact-kind'
 import { playableMobileFileMediaMime } from '../media/mobile-file-media'
 import { memo, useCallback, useLayoutEffect, useRef } from 'react'
-import { ActivityIndicator, Pressable, Text, View, type ListRenderItem } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, Text, View, type ListRenderItem } from 'react-native'
 import {
   ChevronRight,
   CircleSlash,
@@ -160,6 +160,7 @@ const MobileFileExplorerRow = memo(function MobileFileExplorerRow(props: Props) 
         <Pressable
           style={({ pressed }) => [styles.inlineRetryButton, pressed && styles.rowPressed]}
           onPress={() => onRetryDirectory(item.relativePath)}
+          accessibilityRole="button"
           accessibilityLabel={t('files.fileExplorerRow.retryLoading', 'Retry loading {{path}}', {
             path: item.relativePath
           })}
@@ -237,6 +238,7 @@ function FolderPagingRow(props: {
         <Pressable
           style={({ pressed }) => [styles.inlineRetryButton, pressed && styles.rowPressed]}
           onPress={() => onShowMore(item.relativePath)}
+          accessibilityRole="button"
           accessibilityLabel={t('files.fileExplorerRow.retryLoading', 'Retry loading {{path}}', {
             path: item.relativePath
           })}
@@ -251,6 +253,7 @@ function FolderPagingRow(props: {
     <Pressable
       style={({ pressed }) => [styles.row, { paddingLeft }, pressed && styles.rowPressed]}
       disabled={busy}
+      accessibilityRole="button"
       onPress={() => onShowMore(item.relativePath)}
     >
       <View style={styles.iconSlot}>
@@ -324,7 +327,9 @@ function TreeRow(props: {
         disabled && styles.rowDisabled
       ]}
       // Unpreviewable files still long-press for their actions, so the row stays enabled.
+      accessibilityRole="button"
       accessibilityState={{ disabled, expanded: isDirectory ? isExpanded : undefined }}
+      {...(Platform.OS === 'web' && isDirectory ? { 'aria-expanded': isExpanded } : {})}
       onLongPress={() => {
         triggerMediumImpact()
         onOpenActions(item)
@@ -341,7 +346,11 @@ function TreeRow(props: {
       }}
       accessibilityLabel={
         isDirectory
-          ? t('files.fileExplorerRow.openFolder', 'Open folder {{name}}', { name: item.name })
+          ? isExpanded
+            ? t('files.fileExplorerRow.collapseFolder', 'Collapse folder {{name}}', {
+                name: item.name
+              })
+            : t('files.fileExplorerRow.openFolder', 'Open folder {{name}}', { name: item.name })
           : disabled
             ? t('files.fileExplorerRow.fileUnavailable', '{{name}} unavailable on mobile', {
                 name: item.name

@@ -1,11 +1,13 @@
-import type { ReactNode } from 'react'
-import { ScrollView, Text, View } from 'react-native'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Platform, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft } from 'lucide-react-native'
 import { NavBar } from '../components/nav-bar/NavBar'
 import { NavBarButton, NavBarButtonOnSheetContext } from '../components/nav-bar/NavBarButton'
 import { ListGroup, LIST_ROW_PADDING, SectionHeader } from '../components/list/ListGroup'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useResponsiveLayout } from '../layout/responsive-layout'
+import { useBackClaim } from '../navigation/use-back-claim'
 import { spacing } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 
@@ -59,16 +61,41 @@ export function SettingsScreen({
 }) {
   const settingsScreenStyles = useThemedStyles(settingsScreenStylesSheet)
   const insets = useSafeAreaInsets()
+  const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || !title) {
+      return
+    }
+    const previous = document.title
+    document.title = `${title} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [title])
+  useBackClaim(
+    Platform.OS === 'web'
+      ? () => {
+          onBack()
+          return true
+        }
+      : null
+  )
   return (
     <SafeAreaView style={settingsScreenStyles.container} edges={['top']}>
       <SettingsNavBar title={title} onBack={onBack} trailing={trailing} />
       <ScrollView
         contentContainerStyle={[
           settingsScreenStyles.scrollContent,
+          isWideLayout && {
+            width: '100%',
+            maxWidth: contentMaxWidth + 64,
+            alignSelf: 'center',
+            paddingHorizontal: 32
+          },
           fillContent && settingsScreenStyles.fill,
           { paddingBottom: insets.bottom + spacing.xl }
         ]}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={Platform.OS === 'web'}
       >
         {children}
       </ScrollView>
@@ -100,8 +127,77 @@ export function SettingsSection({
   children: ReactNode
 }) {
   const settingsScreenStyles = useThemedStyles(settingsScreenStylesSheet)
+  const radioGroupRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !radioGroup || !radioGroupRef.current) {
+      return
+    }
+    const groupEl = radioGroupRef.current
+    if (title) {
+      groupEl.setAttribute('aria-label', title)
+    }
+    const getRadios = (): HTMLElement[] =>
+      Array.from(groupEl.querySelectorAll<HTMLElement>('[role="radio"]:not([aria-disabled="true"])'))
+    const syncRovingTabIndex = () => {
+      const radios = getRadios()
+      if (radios.length === 0) {
+        return
+      }
+      const checked = radios.find((radio) => radio.getAttribute('aria-checked') === 'true') ?? radios[0]
+      for (const radio of radios) {
+        radio.setAttribute('tabindex', radio === checked ? '0' : '-1')
+      }
+    }
+    syncRovingTabIndex()
+    const onKeyDown = (event: KeyboardEvent) => {
+      const radios = getRadios()
+      if (radios.length === 0) {
+        return
+      }
+      const currentIdx = radios.indexOf(document.activeElement as HTMLElement)
+      if (currentIdx === -1) {
+        return
+      }
+      let nextIdx: number | null = null
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        nextIdx = (currentIdx + 1) % radios.length
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        nextIdx = (currentIdx - 1 + radios.length) % radios.length
+      } else if (event.key === 'Home') {
+        nextIdx = 0
+      } else if (event.key === 'End') {
+        nextIdx = radios.length - 1
+      }
+      if (nextIdx === null) {
+        return
+      }
+      event.preventDefault()
+      const target = radios[nextIdx]
+      if (!target) {
+        return
+      }
+      for (const radio of radios) {
+        radio.setAttribute('tabindex', radio === target ? '0' : '-1')
+      }
+      target.focus()
+      target.click()
+    }
+    groupEl.addEventListener('keydown', onKeyDown)
+    return () => groupEl.removeEventListener('keydown', onKeyDown)
+  }, [radioGroup, title])
   return (
     <View
+      ref={
+        Platform.OS === 'web' && radioGroup
+          ? (node) => {
+              const el = node as unknown as HTMLElement | null
+              radioGroupRef.current = el
+              if (el && title) {
+                el.setAttribute('aria-label', title)
+              }
+            }
+          : undefined
+      }
       style={!title && !first && settingsScreenStyles.untitledGap}
       accessibilityRole={radioGroup ? 'radiogroup' : undefined}
     >

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -43,6 +44,8 @@ type Props<Value extends string> = {
   disabled?: boolean
   /** The segments switch the content below, so screen readers hear tabs instead of radio buttons. */
   tabs?: boolean
+  /** Accessible name for the radiogroup or tablist container. */
+  accessibilityLabel?: string
   /** Give each segment a 44 pt target within the track, including in a clipped scroll view. */
   largeTargets?: boolean
 }
@@ -53,7 +56,12 @@ export function MobileSegmentedControl<Value extends string>(props: Props<Value>
   const reduceMotion = useReduceMotion()
   const [trackWidth, setTrackWidth] = useState(0)
   const scrollRef = useRef<ScrollViewInstance>(null)
+  const groupDomRef = useRef<HTMLElement | null>(null)
   const scrollX = useRef(0)
+  const onSelectRef = useRef(props.onSelect)
+  onSelectRef.current = props.onSelect
+  const segmentsRef = useRef(props.segments)
+  segmentsRef.current = props.segments
   // State, never a mutated Map: the React Compiler memoizes what render reads from it.
   const [widths, setWidths] = useState<Readonly<Record<string, number>>>({})
   const thumbSpan = segmentSpan(props.segments, widths, props.selected)
@@ -76,6 +84,98 @@ export function MobileSegmentedControl<Value extends string>(props: Props<Value>
 
   // Not on every render: a re-render must not undo the user's own scroll.
   useEffect(revealSelected, [props.selected, trackWidth, segmentValues, widths])
+
+  // On web, provide WAI-ARIA roving tabindex and arrow/Home/End/Space navigation for both radiogroup and tablist segments.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || props.disabled) {
+      return undefined
+    }
+    const group = groupDomRef.current
+    if (!group) {
+      return undefined
+    }
+    const isTabs = props.tabs === true
+    const itemSelector = isTabs
+      ? '[role="tab"]:not([aria-disabled="true"])'
+      : '[role="radio"]:not([aria-disabled="true"])'
+    const selectedAttr = isTabs ? 'aria-selected' : 'aria-checked'
+    const getItems = (): HTMLElement[] =>
+      Array.from(group.querySelectorAll<HTMLElement>(itemSelector)).filter(
+        (el) => el.getClientRects().length > 0
+      )
+
+    const syncRovingTabIndex = () => {
+      const items = getItems()
+      if (items.length === 0) {
+        return
+      }
+      const checked = items.find((el) => el.getAttribute(selectedAttr) === 'true')
+      const active = checked ?? items[0]
+      for (const item of items) {
+        item.setAttribute('tabindex', item === active ? '0' : '-1')
+      }
+    }
+
+    syncRovingTabIndex()
+    const frame = requestAnimationFrame(syncRovingTabIndex)
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      const isSpace = event.key === ' ' || event.key === 'Spacebar'
+      const isVerticalArrow = event.key === 'ArrowDown' || event.key === 'ArrowUp'
+      if (
+        !isSpace &&
+        event.key !== 'ArrowRight' &&
+        event.key !== 'ArrowLeft' &&
+        event.key !== 'Home' &&
+        event.key !== 'End' &&
+        (isTabs || !isVerticalArrow)
+      ) {
+        return
+      }
+      const items = getItems()
+      if (items.length === 0) {
+        return
+      }
+      const currentIndex = items.findIndex((el) => el === document.activeElement)
+      if (currentIndex === -1) {
+        return
+      }
+      event.preventDefault()
+      if (isSpace) {
+        const seg = segmentsRef.current[currentIndex]
+        if (seg) {
+          onSelectRef.current(seg.value)
+        }
+        return
+      }
+      let nextIndex = currentIndex
+      if (event.key === 'ArrowRight' || (!isTabs && event.key === 'ArrowDown')) {
+        nextIndex = (currentIndex + 1) % items.length
+      } else if (event.key === 'ArrowLeft' || (!isTabs && event.key === 'ArrowUp')) {
+        nextIndex = (currentIndex - 1 + items.length) % items.length
+      } else if (event.key === 'Home') {
+        nextIndex = 0
+      } else if (event.key === 'End') {
+        nextIndex = items.length - 1
+      }
+      const nextItem = items[nextIndex]
+      const nextSegment = segmentsRef.current[nextIndex]
+      if (!nextItem || !nextSegment) {
+        return
+      }
+      for (const item of items) {
+        item.setAttribute('tabindex', item === nextItem ? '0' : '-1')
+      }
+      nextItem.focus()
+      onSelectRef.current(nextSegment.value)
+    }
+
+    group.addEventListener('keydown', onKeyDown)
+    return () => {
+      cancelAnimationFrame(frame)
+      group.removeEventListener('keydown', onKeyDown)
+    }
+  }, [props.tabs, props.disabled, props.selected, segmentValues])
 
   // Equal shares that fill the track while every label fits, never narrower than the 44 pt floor when largeTargets is on.
   const equalShareWidth =
@@ -163,8 +263,16 @@ export function MobileSegmentedControl<Value extends string>(props: Props<Value>
   if (!props.scrollWhenCrowded) {
     return (
       <View
+        ref={
+          Platform.OS === 'web'
+            ? (node) => {
+                groupDomRef.current = node as unknown as HTMLElement | null
+              }
+            : undefined
+        }
         style={[styles.segmented, sheetStyle, props.style]}
         accessibilityRole={accessibilityRole}
+        accessibilityLabel={props.accessibilityLabel}
       >
         {thumb}
         {segments}
@@ -173,7 +281,12 @@ export function MobileSegmentedControl<Value extends string>(props: Props<Value>
   }
   return (
     <ScrollView
-      ref={scrollRef}
+      ref={(node) => {
+        scrollRef.current = node
+        if (Platform.OS === 'web') {
+          groupDomRef.current = node as unknown as HTMLElement | null
+        }
+      }}
       horizontal
       // Fitting segments shouldn't rubber-band sideways on iOS.
       alwaysBounceHorizontal={false}
@@ -182,6 +295,7 @@ export function MobileSegmentedControl<Value extends string>(props: Props<Value>
       style={[styles.scrollTrack, sheetStyle, props.style]}
       contentContainerStyle={styles.scrollContent}
       accessibilityRole={accessibilityRole}
+      accessibilityLabel={props.accessibilityLabel}
       onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
       onScroll={(event) => {
         scrollX.current = event.nativeEvent.contentOffset.x

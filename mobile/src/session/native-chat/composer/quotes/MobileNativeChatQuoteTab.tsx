@@ -1,7 +1,8 @@
 import type { RefObject } from 'react'
-import { Pressable, Text, View, type TextInputInstance } from 'react-native'
+import { Platform, Pressable, Text, View, type TextInputInstance } from 'react-native'
 import { Quote } from 'lucide-react-native'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
+import { useResponsiveLayout } from '../../../../layout/responsive-layout'
 import { spacing, typography } from '../../../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styles'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
@@ -32,8 +33,11 @@ export function MobileNativeChatQuoteTab({
   const queuedMessageStyles = useThemedStyles(queuedMessageStylesSheet)
   const styles = useThemedStyles(quoteTabStylesSheet)
   const t = useMobileTranslation()
-  const quote = useMobileNativeChatSelectionQuote()
-  if (quote === null) {
+  const { isWideLayout } = useResponsiveLayout()
+  // On desktop web, left-mouse drag selects history text to read/copy without docking a mobile quote bar.
+  const quoteEnabled = !(Platform.OS === 'web' && isWideLayout)
+  const quote = useMobileNativeChatSelectionQuote(quoteEnabled)
+  if (!quoteEnabled || quote === null) {
     return null
   }
   const label = t('chat.selectionQuote.action', 'Quote')

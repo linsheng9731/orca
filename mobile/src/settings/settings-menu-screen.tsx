@@ -6,6 +6,7 @@ import { SettingsScreen } from './settings-screen-frame'
 import { appearanceOptions } from './appearance-settings-screen'
 import { useMobileAppearancePreference } from '../theme/mobile-appearance'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useRestoreWebRouteFocus } from '../navigation/web-route-focus'
 
 export default function SettingsMenuScreen({
   push,
@@ -24,6 +25,7 @@ export default function SettingsMenuScreen({
 }) {
   const t = useMobileTranslation()
   const router = useRouter()
+  useRestoreWebRouteFocus('settings')
   const preference = useMobileAppearancePreference()
   const [looks, surfaces, help] = mobileSettingsMenuGroups({
     push,
@@ -35,7 +37,16 @@ export default function SettingsMenuScreen({
   return (
     <SettingsScreen
       title={t('common.settings', 'Settings')}
-      onBack={onBack ?? (() => router.back())}
+      onBack={
+        onBack ??
+        (() => {
+          if (router.canGoBack()) {
+            router.back()
+          } else {
+            router.replace('/')
+          }
+        })
+      }
     >
       <MobileSettingsSection first items={looks} />
       <MobileSettingsSection items={surfaces} />

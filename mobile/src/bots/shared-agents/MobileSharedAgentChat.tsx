@@ -36,16 +36,48 @@ import { useSharedAgentSendAgain } from './use-shared-agent-views'
 const noop = () => {}
 
 export function MobileSharedAgentChat() {
+  const router = useRouteHandoff()
+  const params = useLocalSearchParams<{
+    hostId?: string
+    environmentId?: string
+    sessionId?: string
+    title?: string
+  }>()
+  const { hostId, environmentId, sessionId } = params
+  if (
+    !hostId ||
+    !environmentId ||
+    !sessionId ||
+    environmentId === 'undefined' ||
+    sessionId === 'undefined'
+  ) {
+    return (
+      <MobileSharedAgentUnavailable
+        page={{ kind: 'removed', last: null, bot: undefined }}
+        onBack={() => router.dismissTo('/')}
+      />
+    )
+  }
+  return (
+    <MobileSharedAgentChatInner
+      hostId={hostId}
+      environmentId={environmentId}
+      sessionId={sessionId}
+      title={params.title}
+    />
+  )
+}
+
+function MobileSharedAgentChatInner(params: {
+  hostId: string
+  environmentId: string
+  sessionId: string
+  title?: string
+}) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
   const insets = useSafeAreaInsets()
   const router = useRouteHandoff()
-  const params = useLocalSearchParams<{
-    hostId: string
-    environmentId: string
-    sessionId: string
-    title?: string
-  }>()
   const { hostId, environmentId, sessionId } = params
   const page = useSharedAgentPage(hostId, environmentId)
   const agent = page.kind === 'agent' ? page : null

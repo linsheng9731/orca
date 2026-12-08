@@ -1,5 +1,11 @@
-import { useState } from 'react'
-import { Text, View, type KeyboardTypeOptions } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Platform,
+  Text,
+  View,
+  type KeyboardTypeOptions,
+  type TextInputInstance
+} from 'react-native'
 import type { LucideIcon } from 'lucide-react-native'
 import { spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -112,9 +118,33 @@ export function TextInputSheetContent({
 
   // Applied once: the user's first move of the caret or selection takes over.
   const [selection, setSelection] = useState(initialSelection)
+  const inputRef = useRef<TextInputInstance>(null)
+  const wasBusyRef = useRef(busy)
+  const prevErrorRef = useRef<string | null | undefined>(error)
   const filled = !submitBlocked && (allowEmpty || value.trim().length > 0)
   const canSubmit = !busy && filled
   const NoticeIcon = notice?.icon
+
+  // Keep keyboard focus inside the open dialog when Save becomes disabled during submit and fails with an inline error.
+  useEffect(() => {
+    const busyFinished = wasBusyRef.current && !busy
+    const errorAppeared = Boolean(error) && error !== prevErrorRef.current
+    wasBusyRef.current = busy
+    prevErrorRef.current = error
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || !error) {
+      return
+    }
+    if (!busyFinished && !errorAppeared) {
+      return
+    }
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (!active || active === document.body || active === document.documentElement) {
+        inputRef.current?.focus()
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [busy, error])
 
   function handleSubmit() {
     if (canSubmit) {
@@ -136,6 +166,7 @@ export function TextInputSheetContent({
         }}
       />
       <TextField
+        inputRef={inputRef}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}

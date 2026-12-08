@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Alert, View, ActivityIndicator, KeyboardAvoidingView, ScrollView } from 'react-native'
+import {
+  Alert,
+  Platform,
+  View,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  ScrollView
+} from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Check, CircleAlert } from 'lucide-react-native'
 import { spacing } from '../../../src/theme/mobile-theme'
+import { useResponsiveLayout } from '../../../src/layout/responsive-layout'
+import { useBackClaim } from '../../../src/navigation/use-back-claim'
 import { MobileStateView } from '../../../src/components/feedback/MobileStateView'
 import { NavBarButton } from '../../../src/components/nav-bar/NavBarButton'
 import { themedStyleSheet, useThemedStyles } from '../../../src/theme/themed-styles'
@@ -46,6 +55,7 @@ export default function EditHostScreen() {
   const t = useMobileTranslation()
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { hostId, update } = useLocalSearchParams<{ hostId: string; update?: string }>()
   const primeHosts = usePrimeHosts()
   const refreshHostClient = useRefreshHostClient()
@@ -226,11 +236,31 @@ export default function EditHostScreen() {
     leaveHostRoute(router)
   }
 
+  const editTitle = t('host.edit.editComputer', 'Edit computer')
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || !editTitle) {
+      return
+    }
+    const previous = document.title
+    document.title = `${editTitle} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [editTitle])
+  useBackClaim(
+    Platform.OS === 'web' && !confirmRemove
+      ? () => {
+          leave()
+          return true
+        }
+      : null
+  )
+
   return (
     <View style={[settingsScreenStyles.container, { paddingTop: insets.top }]}>
       <SettingsNavBar
         onBack={leave}
-        title={t('host.edit.editComputer', 'Edit computer')}
+        title={editTitle}
         trailing={
           <NavBarButton
             icon={Check}
@@ -259,6 +289,12 @@ export default function EditHostScreen() {
           <ScrollView
             contentContainerStyle={[
               settingsScreenStyles.scrollContent,
+              isWideLayout && {
+                width: '100%',
+                maxWidth: contentMaxWidth + 64,
+                alignSelf: 'center',
+                paddingHorizontal: 32
+              },
               { paddingBottom: insets.bottom + spacing.xl }
             ]}
             keyboardShouldPersistTaps="handled"

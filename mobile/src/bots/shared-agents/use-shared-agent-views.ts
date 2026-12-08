@@ -9,12 +9,15 @@ import { phoneSharedAgents } from './phone-shared-agents'
 export function useSharedAgentViews(pairedHostId: string): readonly SharedBotHostView[] | null {
   const [views, setViews] = useState<{ hostId: string; views: SharedBotHostView[] } | null>(null)
   useEffect(() => {
+    if (!pairedHostId) {
+      return undefined
+    }
     const stop = phoneSharedAgents().watch(pairedHostId, (next) =>
       setViews({ hostId: pairedHostId, views: next })
     )
     return () => stop()
   }, [pairedHostId])
-  return views?.hostId === pairedHostId ? views.views : null
+  return views !== null && views.hostId === pairedHostId ? views.views : null
 }
 
 /** Whether `pairedHostId` offers team sharing; fails closed to false while unknown or offline. */

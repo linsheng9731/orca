@@ -15,7 +15,7 @@ const { contentSwap } = MOTION_ROLES
 // (44 - 32) / 2: the button's real touch target reaches 44 pt.
 const ACTION_TARGET_PADDING = 6
 
-export type MobileStateAction = { label: string; onPress: () => void }
+export type MobileStateAction = { label: string; onPress: () => void; testID?: string }
 
 type MobileStateViewProps = {
   /** Omitted while loading, which shows a spinner instead. */
@@ -78,16 +78,29 @@ export function MobileStateView({
       ) : (
         iconElement
       )}
-      <Text style={loading ? styles.message : styles.title}>{title}</Text>
+      <Text
+        accessibilityRole={loading ? undefined : 'header'}
+        style={loading ? styles.message : styles.title}
+      >
+        {title}
+      </Text>
       {message ? <Text style={styles.message}>{message}</Text> : null}
       {details ? <MobileStateDetails details={details} /> : null}
       {action && secondaryAction ? (
         <View style={styles.actions}>
-          <MobileStateButton label={secondaryAction.label} onPress={secondaryAction.onPress} />
-          <MobileStateButton label={action.label} onPress={action.onPress} />
+          <MobileStateButton
+            label={secondaryAction.label}
+            onPress={secondaryAction.onPress}
+            testID={secondaryAction.testID}
+          />
+          <MobileStateButton
+            label={action.label}
+            onPress={action.onPress}
+            testID={action.testID}
+          />
         </View>
       ) : action ? (
-        <MobileStateButton label={action.label} onPress={action.onPress} />
+        <MobileStateButton label={action.label} onPress={action.onPress} testID={action.testID} />
       ) : null}
       {children ? <View style={styles.children}>{children}</View> : null}
     </MotionView>
@@ -98,6 +111,7 @@ export function MobileStateView({
 export function MobileStateButton({
   label,
   onPress,
+  testID,
   disabled,
   inRow = false,
   accessibilityLabel
@@ -105,6 +119,7 @@ export function MobileStateButton({
   const styles = useThemedStyles(stylesSheet)
   const a11y = {
     onPress,
+    testID,
     disabled,
     accessibilityRole: 'button',
     accessibilityLabel,

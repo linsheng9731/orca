@@ -27,6 +27,10 @@ export const bottomDrawerStylesSheet = themedStyleSheet((colors) => ({
   anchorWide: {
     alignItems: 'center'
   },
+  anchorDesktopDialog: {
+    justifyContent: 'flex-start',
+    paddingHorizontal: spacing.lg
+  },
   // A sheet floats over the screen like a dialog, so it takes the floating radius.
   drawer: {
     backgroundColor: colors.sheetSurface,
@@ -42,6 +46,17 @@ export const bottomDrawerStylesSheet = themedStyleSheet((colors) => ({
         shadowRadius: 10
       },
       android: { elevation: 8 }
+    })
+  },
+  drawerDesktopDialog: {
+    borderRadius: radii.floating,
+    borderWidth: 1,
+    borderColor: colors.floatingCardBorder,
+    paddingTop: spacing.md,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 20px 60px rgba(0, 0, 0, 0.35)'
+      }
     })
   },
   drawerFill: {

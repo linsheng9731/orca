@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react-native'
 import { ArrowUpRight } from 'lucide-react-native'
 import { LIST_LEADING_INSET, ListRow } from '../components/list/ListGroup'
+import { rememberWebRouteReturnFocus } from '../navigation/web-route-focus'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import { SettingsSection } from './settings-screen-frame'
 
@@ -28,6 +29,7 @@ export function MobileSettingsSection({
       {items.map(({ id, label, icon: Icon, onPress, value, external }) => (
         <ListRow
           key={id}
+          testID={`settings-row-${id}`}
           title={label}
           value={value}
           leading={<Icon size={18} color={colors.textSecondary} />}
@@ -37,7 +39,12 @@ export function MobileSettingsSection({
               <ArrowUpRight size={15} color={colors.textMuted} strokeWidth={2.2} />
             ) : undefined
           }
-          onPress={onPress}
+          onPress={() => {
+            if (!external) {
+              rememberWebRouteReturnFocus('settings', `[data-testid="settings-row-${id}"]`)
+            }
+            onPress()
+          }}
         />
       ))}
     </SettingsSection>

@@ -1,4 +1,5 @@
-import { Pressable, View } from 'react-native'
+import { useCallback, useEffect, useRef } from 'react'
+import { Platform, Pressable, View, type TextInputInstance } from 'react-native'
 import {
   CircleDot,
   ExternalLink,
@@ -64,14 +65,43 @@ export function SmartWorkspaceSourceField({
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const selection = composer.smartNameSelection
+  const inputDomRef = useRef<HTMLElement | null>(null)
 
-  function openDrawer(): void {
+  const openDrawer = useCallback(() => {
     if (disabled) {
       return
     }
     onBeforeOpen?.()
     onOpenDrawer()
-  }
+  }, [disabled, onBeforeOpen, onOpenDrawer])
+
+  // On desktop web, let Tab pass through the source field without hijacking focus into the drawer;
+  // open on pointer click, Enter, ArrowDown, or typing instead.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || selection || !interactive) {
+      return
+    }
+    const el = inputDomRef.current
+    if (!el) {
+      return
+    }
+    const clickTarget = el.parentElement ?? el
+    const onClick = () => {
+      openDrawer()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' || event.key === 'ArrowDown') {
+        event.preventDefault()
+        openDrawer()
+      }
+    }
+    clickTarget.addEventListener('click', onClick)
+    el.addEventListener('keydown', onKeyDown)
+    return () => {
+      clickTarget.removeEventListener('click', onClick)
+      el.removeEventListener('keydown', onKeyDown)
+    }
+  }, [interactive, openDrawer, selection])
 
   return (
     <>
@@ -124,11 +154,23 @@ export function SmartWorkspaceSourceField({
       ) : (
         // Use real TextInput sharing composer.name with docked picker field so typed text survives native focus handoff.
         <TextField
+          inputRef={
+            Platform.OS === 'web'
+              ? (node: TextInputInstance | null) => {
+                  inputDomRef.current = node as unknown as HTMLElement | null
+                }
+              : undefined
+          }
           // A non-interactive sheet is mid-swap, not disabled, so it stays undimmed.
           style={disabled ? undefined : styles.enabled}
           value={composer.name}
-          onChangeText={composer.setName}
-          onFocus={openDrawer}
+          onChangeText={(text) => {
+            composer.setName(text)
+            if (Platform.OS === 'web' && text.length > 0) {
+              openDrawer()
+            }
+          }}
+          onFocus={Platform.OS === 'web' ? undefined : openDrawer}
           editable={!disabled && interactive}
           placeholder={t(
             'components.smartWorkspaceSourceField.searchPlaceholder',

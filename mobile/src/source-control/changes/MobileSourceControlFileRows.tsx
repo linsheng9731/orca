@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native'
 import { SwipeRowActions } from '../../components/list/SwipeRowActions'
 import { Minus, Plus, Undo2 } from 'lucide-react-native'
 import { STATUS_LABELS } from '../../../../src/shared/git/status/git-status-labels'
@@ -64,7 +64,8 @@ function FileRowBody({
   added,
   removed,
   trailing,
-  actions
+  actions,
+  hideSeparator = false
 }: {
   status: GitFileStatus
   path: string
@@ -75,6 +76,7 @@ function FileRowBody({
   trailing?: ReactNode
   /** Wrapping buttons under the name, e.g. a conflict's resolutions, so the name keeps its width. */
   actions?: ReactNode
+  hideSeparator?: boolean
 }) {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
@@ -101,7 +103,7 @@ function FileRowBody({
       </View>
       <MobileDiffLineStats added={added} removed={removed} />
       {trailing}
-      <View pointerEvents="none" style={styles.fileRowSeparator} />
+      {hideSeparator ? null : <View pointerEvents="none" style={styles.fileRowSeparator} />}
     </>
   )
 }
@@ -149,6 +151,99 @@ export function InertChangeFileRow({ item }: { item: MobileGitStatusEntryView })
   )
 }
 
+const useIsomorphicLayoutEffect = Platform.OS === 'web' ? useLayoutEffect : useEffect
+
+type PendingGitActionFocus = {
+  path: string
+  fromAction: 'stage' | 'unstage'
+  toAction: 'stage' | 'unstage'
+  fallbackSiblingLabels: string[]
+  expiresAt: number
+}
+
+let pendingGitActionFocus: PendingGitActionFocus | null = null
+
+function recordPendingGitActionFocus(
+  path: string,
+  fromAction: 'stage' | 'unstage',
+  buttonEl: HTMLElement | null
+) {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    return
+  }
+  const active = document.activeElement
+  if (
+    buttonEl &&
+    active !== buttonEl &&
+    !(active instanceof Node && buttonEl.contains(active))
+  ) {
+    return
+  }
+  const buttons = Array.from(
+    document.querySelectorAll<HTMLElement>(`[data-orca-sc-action="${fromAction}"]`)
+  ).filter((el) => el.getClientRects().length > 0)
+  const idx = buttonEl ? buttons.indexOf(buttonEl) : -1
+  const fallbackSiblingLabels: string[] = []
+  if (idx !== -1) {
+    for (let i = idx + 1; i < buttons.length; i += 1) {
+      const label = buttons[i]?.getAttribute('aria-label')
+      if (label) fallbackSiblingLabels.push(label)
+    }
+    for (let i = idx - 1; i >= 0; i -= 1) {
+      const label = buttons[i]?.getAttribute('aria-label')
+      if (label) fallbackSiblingLabels.push(label)
+    }
+  }
+  pendingGitActionFocus = {
+    path,
+    fromAction,
+    toAction: fromAction === 'stage' ? 'unstage' : 'stage',
+    fallbackSiblingLabels,
+    expiresAt: Date.now() + 2000
+  }
+}
+
+function tryRestorePendingGitActionFocus(excludeEl?: HTMLElement | null): boolean {
+  if (Platform.OS !== 'web' || typeof document === 'undefined' || !pendingGitActionFocus) {
+    return false
+  }
+  if (Date.now() > pendingGitActionFocus.expiresAt) {
+    pendingGitActionFocus = null
+    return false
+  }
+  const { path, fromAction, toAction, fallbackSiblingLabels } = pendingGitActionFocus
+  const sameSectionButtons = Array.from(
+    document.querySelectorAll<HTMLElement>(`[data-orca-sc-action="${fromAction}"]`)
+  ).filter((el) => el !== excludeEl && el.isConnected && el.getClientRects().length > 0)
+  for (const label of fallbackSiblingLabels) {
+    const match = sameSectionButtons.find((el) => el.getAttribute('aria-label') === label)
+    if (match) {
+      match.focus()
+      if (document.activeElement === match) {
+        pendingGitActionFocus = null
+        return true
+      }
+    }
+  }
+  const movedTarget = Array.from(
+    document.querySelectorAll<HTMLElement>(`[data-orca-sc-action="${toAction}"]`)
+  ).find(
+    (el) =>
+      el !== excludeEl &&
+      el.isConnected &&
+      el.getClientRects().length > 0 &&
+      el.getAttribute('data-orca-sc-path') === path
+  )
+  if (movedTarget) {
+    movedTarget.focus()
+    if (document.activeElement === movedTarget) {
+      pendingGitActionFocus = null
+      return true
+    }
+  }
+  return false
+}
+
 export function ChangeFileRow({
   item,
   state
@@ -160,6 +255,12 @@ export function ChangeFileRow({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const { busyAction, openDiffForFile, resolveConflict, runGitAction, setDiscardTarget } = state
+  const actionBtnDomRef = useRef<HTMLElement | null>(null)
+  const currentAction: 'stage' | 'unstage' | null = item.canUnstage
+    ? 'unstage'
+    : item.canStage
+      ? 'stage'
+      : null
   const rowBusy =
     busyAction === item.stageActionId ||
     busyAction === item.unstageActionId ||
@@ -168,13 +269,56 @@ export function ChangeFileRow({
   const ioBusy = busyAction !== null
   const hasConflictActions = item.conflictResolutions.length > 0
   const detail = changeRowDetail(item, t)
-  const stage = () => void runGitAction(item.stageActionId, 'git.stage', { filePath: item.path })
+  const stage = () => {
+    if (ioBusy) {
+      return
+    }
+    recordPendingGitActionFocus(item.path, 'stage', actionBtnDomRef.current)
+    void runGitAction(item.stageActionId, 'git.stage', { filePath: item.path })
+  }
   const unstage = () => {
+    if (ioBusy) {
+      return
+    }
+    recordPendingGitActionFocus(item.path, 'unstage', actionBtnDomRef.current)
     const filePaths = getUnstageablePaths([item])
     void (filePaths.length > 1
       ? runGitAction(item.unstageActionId, 'git.bulkUnstage', { filePaths })
       : runGitAction(item.unstageActionId, 'git.unstage', { filePath: item.path }))
   }
+  // When a staged/unstaged row mounts or unmounts on web, hand off focus before paint so BODY never steals it.
+  useIsomorphicLayoutEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || !currentAction) {
+      return undefined
+    }
+    if (
+      pendingGitActionFocus &&
+      pendingGitActionFocus.path === item.path &&
+      pendingGitActionFocus.toAction === currentAction
+    ) {
+      const btn = actionBtnDomRef.current
+      if (btn?.isConnected && btn.getClientRects().length > 0) {
+        btn.focus()
+        if (document.activeElement === btn) {
+          pendingGitActionFocus = null
+        }
+      }
+    }
+    return () => {
+      if (
+        pendingGitActionFocus &&
+        pendingGitActionFocus.path === item.path &&
+        pendingGitActionFocus.fromAction === currentAction
+      ) {
+        const el = actionBtnDomRef.current
+        if (!tryRestorePendingGitActionFocus(el)) {
+          requestAnimationFrame(() => {
+            tryRestorePendingGitActionFocus(el)
+          })
+        }
+      }
+    }
+  }, [item.path, currentAction])
   // Every press in the row goes through the swipe's guard, so a drag never also presses a button.
   const conflictActions = (guard: (onPress: () => void) => () => void) =>
     !rowBusy && hasConflictActions
@@ -189,6 +333,7 @@ export function ChangeFileRow({
             disabled={ioBusy}
             onPress={guard(() => void resolveConflict(item, resolution))}
             hitSlop={4}
+            accessibilityRole="button"
             accessibilityLabel={t(
               'sourceControl.conflictActions.resolveFile',
               '{{action}}: {{path}}',
@@ -205,28 +350,45 @@ export function ChangeFileRow({
         ))
       : null
   const trailing = (guard: (onPress: () => void) => () => void) =>
-    rowBusy ? (
+    rowBusy && Platform.OS !== 'web' ? (
       // In the button's box, so the row keeps its height while the action runs.
       <View style={styles.iconButton}>
         <ActivityIndicator size="small" color={colors.textSecondary} />
       </View>
     ) : !hasConflictActions && (item.canUnstage || item.canStage) ? (
       <Pressable
+        ref={
+          Platform.OS === 'web'
+            ? (node) => {
+                actionBtnDomRef.current = node as unknown as HTMLElement | null
+              }
+            : undefined
+        }
         style={({ pressed }) => [
           styles.iconButton,
           ioBusy && styles.iconButtonDisabled,
-          pressed && styles.iconButtonPressed
+          pressed && !ioBusy && styles.iconButtonPressed
         ]}
-        disabled={ioBusy}
+        // On web, keep the button mounted and focusable with aria-disabled/aria-busy while ioBusy so keyboard focus never drops to BODY mid-action.
+        disabled={Platform.OS === 'web' ? false : ioBusy}
+        accessibilityState={{ disabled: ioBusy, busy: rowBusy }}
         onPress={guard(item.canUnstage ? unstage : stage)}
         hitSlop={8}
+        accessibilityRole="button"
         accessibilityLabel={
           item.canUnstage
             ? t('sourceControl.fileRows.unstageFile', 'Unstage {{path}}', { path: item.path })
             : t('sourceControl.fileRows.stageFile', 'Stage {{path}}', { path: item.path })
         }
+        {...(Platform.OS === 'web' && currentAction
+          ? ({
+              dataSet: { orcaScAction: currentAction, orcaScPath: item.path }
+            } as object)
+          : undefined)}
       >
-        {item.canUnstage ? (
+        {rowBusy ? (
+          <ActivityIndicator size="small" color={colors.textSecondary} />
+        ) : item.canUnstage ? (
           <Minus size={18} color={colors.textSecondary} strokeWidth={2.2} />
         ) : (
           <Plus size={18} color={colors.textSecondary} strokeWidth={2.2} />
@@ -252,32 +414,16 @@ export function ChangeFileRow({
           : undefined
       }
     >
-      {(guardPress) => (
-        <Pressable
-          style={[
-            styles.fileRow,
-            (detail || splitGitPath(item.path).folder) && styles.fileRowTwoLine,
-            !item.canOpen && !hasConflictActions && styles.fileRowUnavailable
-          ]}
-          onPress={guardPress(() => {
-            if (item.area !== undefined) {
-              openDiffForFile({ kind: 'changes', filePath: item.path, area: item.area })
-            }
-          })}
-          disabled={!item.canOpen || ioBusy}
-          // An accessible row hides nested buttons from iOS VoiceOver; conflict rows cannot open anyway.
-          accessible={!hasConflictActions}
-          accessibilityLabel={t(
-            'sourceControl.fileRows.openChangedFile',
-            'Open changed file {{path}}',
-            {
-              path: item.path
-            }
-          )}
-        >
-          {({ pressed }) => (
-            <>
-              {pressed && item.canOpen ? <PressWash /> : null}
+      {(guardPress) =>
+        Platform.OS === 'web' ? (
+          <View
+            style={[
+              styles.fileRow,
+              (detail || splitGitPath(item.path).folder) && styles.fileRowTwoLine,
+              !item.canOpen && !hasConflictActions && styles.fileRowUnavailable
+            ]}
+          >
+            {hasConflictActions ? (
               <FileRowBody
                 status={item.status}
                 path={item.path}
@@ -287,10 +433,92 @@ export function ChangeFileRow({
                 trailing={trailing(guardPress)}
                 actions={conflictActions(guardPress)}
               />
-            </>
-          )}
-        </Pressable>
-      )}
+            ) : (
+              <>
+                <Pressable
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: 44,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8
+                  }}
+                  onPress={guardPress(() => {
+                    if (item.area !== undefined) {
+                      openDiffForFile({ kind: 'changes', filePath: item.path, area: item.area })
+                    }
+                  })}
+                  disabled={!item.canOpen || ioBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(
+                    'sourceControl.fileRows.openChangedFile',
+                    'Open changed file {{path}}',
+                    {
+                      path: item.path
+                    }
+                  )}
+                >
+                  {({ pressed }) => (
+                    <>
+                      {pressed && item.canOpen ? <PressWash /> : null}
+                      <FileRowBody
+                        status={item.status}
+                        path={item.path}
+                        detail={detail}
+                        added={item.added}
+                        removed={item.removed}
+                        hideSeparator
+                      />
+                    </>
+                  )}
+                </Pressable>
+                {trailing(guardPress)}
+                <View pointerEvents="none" style={styles.fileRowSeparator} />
+              </>
+            )}
+          </View>
+        ) : (
+          <Pressable
+            style={[
+              styles.fileRow,
+              (detail || splitGitPath(item.path).folder) && styles.fileRowTwoLine,
+              !item.canOpen && !hasConflictActions && styles.fileRowUnavailable
+            ]}
+            onPress={guardPress(() => {
+              if (item.area !== undefined) {
+                openDiffForFile({ kind: 'changes', filePath: item.path, area: item.area })
+              }
+            })}
+            disabled={!item.canOpen || ioBusy}
+            // An accessible row hides nested buttons from iOS VoiceOver; conflict rows cannot open anyway.
+            accessible={!hasConflictActions}
+            accessibilityRole="button"
+            accessibilityLabel={t(
+              'sourceControl.fileRows.openChangedFile',
+              'Open changed file {{path}}',
+              {
+                path: item.path
+              }
+            )}
+          >
+            {({ pressed }) => (
+              <>
+                {pressed && item.canOpen ? <PressWash /> : null}
+                <FileRowBody
+                  status={item.status}
+                  path={item.path}
+                  detail={detail}
+                  added={item.added}
+                  removed={item.removed}
+                  trailing={trailing(guardPress)}
+                  actions={conflictActions(guardPress)}
+                />
+              </>
+            )}
+          </Pressable>
+        )
+      }
     </SwipeRowActions>
   )
 }

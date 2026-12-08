@@ -1,5 +1,5 @@
 import { handleDragMove, repositionOverlay, stopEdgeScroll } from '../selection/selection-overlay'
-import { cancelSelect } from '../selection/selection-mode'
+import { cancelSelect, focusLiveTerminalInput } from '../selection/selection-mode'
 import { applyXtermSelection } from '../selection/selection-range'
 import { notify } from '../host-bridge/host-notify'
 import { getMouseTrackingMode, isSafeSgrMouseCoordinate } from './mouse-input-encoding'
@@ -157,6 +157,7 @@ export function attachSurfaceMouseClickDragHandler(
         dismissedSelection: false
       }
       if (scope.selMode === 'select') {
+        e.preventDefault()
         cancelSelect(scope)
         scope.mouseGesture.dismissedSelection = true
       }
@@ -235,8 +236,9 @@ export function attachSurfaceMouseClickDragHandler(
       if (dispatcherShouldBlockSurface(scope)) {
         return
       }
-      // Dismissing selection must not also activate a link or focus the keyboard.
+      // Dismissing selection must not also activate a link or pop the mobile soft keyboard, but desktop web should stay ready to type.
       if (gesture.dismissedSelection) {
+        focusLiveTerminalInput(scope)
         return
       }
       notifyTerminalSurfaceTap(scope, e.clientX, e.clientY, false)

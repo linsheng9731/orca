@@ -1,8 +1,10 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
-import { View } from 'react-native'
-import { useFocusEffect, useLocalSearchParams } from 'expo-router'
-import { ChevronLeft } from 'lucide-react-native'
+import { Platform, View } from 'react-native'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { ChevronLeft, CircleAlert, PanelLeft } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useResponsiveLayout } from '../layout/responsive-layout'
+import { useHostSidebarReveal } from '../layout/host-sidebar-reveal'
 import { useForceReconnect } from '../transport/connection/host-client-hooks'
 import { useOptionalHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
 import { useWorkspaceExecutionHost } from '../navigation/workspace-execution-host'
@@ -42,6 +44,9 @@ export function MobileBotGroupChat() {
   )
   const t = useMobileTranslation()
   const router = useRouteHandoff()
+  const expoRouter = useRouter()
+  const { isWideLayout } = useResponsiveLayout()
+  const revealSidebar = useHostSidebarReveal()
   const insets = useSafeAreaInsets()
   const forceReconnect = useForceReconnect()
   const params = useLocalSearchParams<{
@@ -99,7 +104,8 @@ export function MobileBotGroupChat() {
   // The chat's outage line, after the same settle, so a self-healing blip never shows.
   const locked = useSettledMobileNativeChatInputLock(connected ? null : 'disconnected') !== null
   const connectionInputs = useHostConnectionInputs(params.hostId)
-  const pairedHostName = useHostDisplay(useHostProfile(params.hostId)).title
+  const hostProfile = useHostProfile(params.hostId)
+  const pairedHostName = useHostDisplay(hostProfile).title
   const computerKey = hostBotsKey(params.hostId, executionHost)
   const kept = useSyncExternalStore(
     subscribeKeptHomeComputers,
@@ -149,19 +155,45 @@ export function MobileBotGroupChat() {
       />
     )
   }
+  const hideBackInSplit = Platform.OS === 'web' && isWideLayout
   return (
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <NavBar
         leading={
-          <NavBarButton
-            icon={ChevronLeft}
-            accessibilityLabel={t('bots.groups.back', 'Back')}
-            onPress={() => router.back()}
-          />
+          revealSidebar ? (
+            <NavBarButton
+              icon={PanelLeft}
+              accessibilityLabel={t('session.header.showSidebar', 'Show sidebar')}
+              onPress={revealSidebar}
+            />
+          ) : hideBackInSplit ? undefined : (
+            <NavBarButton
+              icon={ChevronLeft}
+              accessibilityLabel={t('bots.groups.back', 'Back')}
+              onPress={() => router.back()}
+            />
+          )
         }
         title={keptName ?? t('bots.groups.group', 'Group')}
       />
-      {state === 'connecting' || state === 'handshaking' ? (
+      {!hostProfile ? (
+        <MobileStateView
+          icon={CircleAlert}
+          title={t('bots.groups.hostNotPairedTitle', 'Computer not paired')}
+          message={t(
+            'bots.groups.hostNotPairedMessage',
+            'This group link belongs to a computer that is not paired in this browser.'
+          )}
+          action={{
+            label: t('home.computers.pairComputer', 'Pair a computer'),
+            onPress: () => expoRouter.push('/pair-scan')
+          }}
+          secondaryAction={{
+            label: t('hostScreen.backToComputers', 'Back to computers'),
+            onPress: () => expoRouter.replace('/')
+          }}
+        />
+      ) : state === 'connecting' || state === 'handshaking' ? (
         <MobileStateView loading title={t('common.connectingToHost', 'Connecting to host…')} />
       ) : (
         <MobileOfflineState

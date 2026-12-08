@@ -1,5 +1,15 @@
-import { createContext, useContext, type ComponentType, type Ref } from 'react'
 import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ComponentType,
+  type Ref
+} from 'react'
+import {
+  Platform,
   Pressable,
   Text,
   View,
@@ -35,6 +45,11 @@ type NavBarButtonProps = {
   iconColor?: string
   /** A count on the button's corner, e.g. items that need you; nothing at 0. */
   badge?: { count: number; color: string }
+  testID?: string
+  /** Web ARIA disclosure state when this button toggles an expandable panel. */
+  ariaExpanded?: boolean
+  /** Web ARIA id of the panel this button controls when expanded. */
+  ariaControls?: string
 }
 
 // A round top-bar button; the bar floats over content like the composer, so its buttons are round too.
@@ -49,40 +64,118 @@ export function NavBarButton({
   disabled = false,
   busy = false,
   iconColor,
-  badge
+  badge,
+  testID,
+  ariaExpanded,
+  ariaControls
 }: NavBarButtonProps) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const onSheet = useContext(NavBarButtonOnSheetContext)
+  const targetDomRef = useRef<HTMLElement | null>(null)
+  const hadFocusBeforeDisableRef = useRef(false)
+  const prevDisabledRef = useRef(disabled)
+  const visuallyDisabled = disabled || busy
+  const useIsomorphicLayoutEffect = Platform.OS === 'web' ? useLayoutEffect : useEffect
+  const syncWebAria = useCallback(
+    (el: HTMLElement | null) => {
+      if (!el || typeof el.setAttribute !== 'function') {
+        return
+      }
+      el.setAttribute('title', accessibilityLabel)
+      if (ariaExpanded !== undefined) {
+        el.setAttribute('aria-expanded', ariaExpanded ? 'true' : 'false')
+      } else {
+        el.removeAttribute('aria-expanded')
+      }
+      if (ariaControls) {
+        el.setAttribute('aria-controls', ariaControls)
+      } else {
+        el.removeAttribute('aria-controls')
+      }
+    },
+    [accessibilityLabel, ariaControls, ariaExpanded]
+  )
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      syncWebAria(targetDomRef.current)
+    }
+  }, [syncWebAria])
+  // If a focused toolbar button is transiently disabled and then re-enabled while focus sits on BODY, restore it.
+  useIsomorphicLayoutEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const el = targetDomRef.current
+    if (!prevDisabledRef.current && disabled) {
+      hadFocusBeforeDisableRef.current = Boolean(el && document.activeElement === el)
+    } else if (prevDisabledRef.current && !disabled && hadFocusBeforeDisableRef.current) {
+      hadFocusBeforeDisableRef.current = false
+      const active = document.activeElement
+      if (
+        el?.isConnected &&
+        (!active || active === document.body || active === document.documentElement)
+      ) {
+        el.focus()
+      }
+    }
+    prevDisabledRef.current = disabled
+  }, [disabled])
+  const setTargetRef = useCallback(
+    (node: unknown) => {
+      const el = node as HTMLElement | null
+      targetDomRef.current = el
+      if (Platform.OS === 'web') {
+        syncWebAria(el)
+      }
+    },
+    [syncWebAria]
+  )
   return (
     <Pressable
+      ref={Platform.OS === 'web' ? setTargetRef : undefined}
+      testID={testID}
       style={styles.target}
-      onPress={onPress}
-      disabled={disabled}
+      onPress={() => {
+        if (visuallyDisabled) {
+          return
+        }
+        onPress()
+      }}
+      // Keep busy toolbar buttons focusable on web (aria-disabled + aria-busy) so async refreshes never drop focus to BODY.
+      disabled={Platform.OS === 'web' ? disabled : visuallyDisabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled, selected: active, busy }}
+      accessibilityState={{ disabled: visuallyDisabled, selected: active, busy }}
+      {...(Platform.OS === 'web' ? ({ dataSet: { orcaHover: 'button' } } as object) : undefined)}
     >
-      {({ pressed }) => (
-        <View
-          ref={ref}
-          style={[
-            styles.button,
-            size !== NAV_BAR_BUTTON_SIZE && { width: size, height: size },
-            onSheet && styles.onSheet,
-            active && styles.active,
-            pressed && styles.pressed,
-            disabled && styles.disabled
-          ]}
-        >
-          <Icon
-            size={18}
-            color={active ? colors.bgBase : (iconColor ?? colors.textPrimary)}
-            strokeWidth={2.1}
-          />
-          {badge ? <NavBarBadge count={badge.count} color={badge.color} /> : null}
-        </View>
-      )}
+      {(state) => {
+        const hovered =
+          Platform.OS === 'web' &&
+          !visuallyDisabled &&
+          (state as { pressed: boolean; hovered?: boolean }).hovered
+        return (
+          <View
+            ref={ref}
+            style={[
+              styles.button,
+              size !== NAV_BAR_BUTTON_SIZE && { width: size, height: size },
+              onSheet && styles.onSheet,
+              hovered && !active && styles.hovered,
+              active && styles.active,
+              state.pressed && !visuallyDisabled && styles.pressed,
+              visuallyDisabled && styles.disabled
+            ]}
+          >
+            <Icon
+              size={18}
+              color={active ? colors.bgBase : (iconColor ?? colors.textPrimary)}
+              strokeWidth={2.1}
+            />
+            {badge ? <NavBarBadge count={badge.count} color={badge.color} /> : null}
+          </View>
+        )
+      }}
     </Pressable>
   )
 }
@@ -135,6 +228,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     backgroundColor: colors.bgRaised
   },
   onSheet: { backgroundColor: colors.cardPillFill },
+  hovered: { backgroundColor: colors.translucentFill },
   active: {
     backgroundColor: colors.surfaceBright
   },

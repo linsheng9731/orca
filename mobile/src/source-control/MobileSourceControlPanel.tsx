@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useHostConnectionInputs } from '../transport/connection/client-context-connection-metrics'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { useBackClaim } from '../navigation/use-back-claim'
 import {
   MobileLoadErrorState,
   MobileOfflineState,
@@ -108,6 +109,27 @@ export function MobileSourceControlPanel({
   } = state
   const ioBusy = busyAction !== null
   const ready = screenState.kind === 'ready'
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || embedded || backInPlace || typeof document === 'undefined') {
+      return undefined
+    }
+    const previous = document.title
+    const scTitle = t('session.header.sourceControl', 'Source control')
+    document.title = worktreeLabel ? `${scTitle} — ${worktreeLabel} — Orca` : `${scTitle} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [backInPlace, embedded, t, worktreeLabel])
+
+  useBackClaim(
+    Platform.OS === 'web' && !embedded && !backInPlace && hubScreens.page === null
+      ? () => {
+          router.back()
+          return true
+        }
+      : null
+  )
 
   // Retain branch/head through status unloads so the PR controller does not reset to a cold start.
   const lastPrBranchRef = useRef<string | null>(null)

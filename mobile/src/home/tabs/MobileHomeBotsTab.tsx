@@ -1,6 +1,6 @@
 import { Bot, Plus, Users } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Animated as ScrollAnimated, View } from 'react-native'
+import { ActivityIndicator, Animated as ScrollAnimated, Platform, View } from 'react-native'
 import type { HostInstance } from 'react-native'
 import { MobileBotsListEnd } from '../../bots/MobileBotsSectionHeader'
 import { pairedHostIdOfBotsKey } from '../../bots/host-bots-read'
@@ -56,6 +56,7 @@ export function MobileHomeBotsTab(props: {
   const list = useThemedStyles(homeListStylesSheet)
   const t = useMobileTranslation()
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
+  const desktopTopToolbar = Platform.OS === 'web' && isWideLayout
   const { data } = props
   const tabTitle = useMobileHomeTabTitle()
   const title = t('home.tabs.bots', 'Bots')
@@ -185,7 +186,9 @@ export function MobileHomeBotsTab(props: {
   }
   const narrowed = query.trim() !== '' || homeBotsFilterCount(filter) > 0
   const listStyle = [
-    { paddingBottom: searchable ? barHeight + spacing.sm : props.bottomInset },
+    {
+      paddingBottom: searchable && !desktopTopToolbar ? barHeight + spacing.sm : props.bottomInset
+    },
     isWideLayout && {
       maxWidth: contentMaxWidth,
       width: '100%' as const,
@@ -211,7 +214,11 @@ export function MobileHomeBotsTab(props: {
           />
         </>
       ) : notice.kind === 'update' ? (
-        <ScrollAnimated.ScrollView {...tabTitle.scrollProps} contentContainerStyle={listStyle}>
+        <ScrollAnimated.ScrollView
+          {...tabTitle.scrollProps}
+          showsVerticalScrollIndicator={Platform.OS === 'web'}
+          contentContainerStyle={listStyle}
+        >
           {pageTitle}
           <View style={styles.content}>
             <HomeBotsUpdateRows entries={notice.entries} />
@@ -220,11 +227,22 @@ export function MobileHomeBotsTab(props: {
       ) : (
         <ScrollAnimated.ScrollView
           {...tabTitle.scrollProps}
+          showsVerticalScrollIndicator={Platform.OS === 'web'}
           contentContainerStyle={listStyle}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
           {pageTitle}
+          {searchable && desktopTopToolbar ? (
+            <MobileHomeBotsBottomBar
+              inline
+              query={query}
+              onQueryChange={setQuery}
+              filter={filter}
+              onFilterChange={setFilter}
+              onCoveredHeightChange={onBarHeight}
+            />
+          ) : null}
           <View style={styles.content}>
             <MobileSharedAgentRequestRows requests={requests} />
             {shown.length === 0 && narrowed ? (
@@ -272,7 +290,7 @@ export function MobileHomeBotsTab(props: {
           </View>
         </ScrollAnimated.ScrollView>
       )}
-      {searchable ? (
+      {searchable && !desktopTopToolbar ? (
         <MobileHomeBotsBottomBar
           query={query}
           onQueryChange={setQuery}

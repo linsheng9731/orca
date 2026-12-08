@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { View } from 'react-native'
 import { MobileSwitch } from '../../components/controls/MobileSwitch'
 import { ListGroup, ListRow } from '../../components/list/ListGroup'
+import { WebRadioGroup } from '../../components/list/WebRadioGroup'
 import type { WorkspaceViewChoice } from '../../../../src/shared/workspace-view/workspace-view-options'
 
 export function CheckRow(props: {
@@ -31,21 +32,33 @@ export function ChoiceRows<Id extends string>(props: {
   selected: Id
   onSelect: (id: Id) => void
   disabled?: boolean
+  label?: string
 }) {
   return (
-    <ListGroup>
-      {props.choices.map((choice) => (
-        <CheckRow
-          key={choice.id}
-          label={choice.label}
-          detail={choice.description}
-          radio
-          checked={choice.id === props.selected}
-          disabled={props.disabled}
-          onPress={() => props.onSelect(choice.id)}
-        />
-      ))}
-    </ListGroup>
+    <WebRadioGroup
+      label={props.label ?? 'Options'}
+      dependencyKey={`${props.selected}:${props.choices.length}`}
+      onSelectRadio={(index) => {
+        const choice = props.choices[index]
+        if (choice && !props.disabled) {
+          props.onSelect(choice.id)
+        }
+      }}
+    >
+      <ListGroup>
+        {props.choices.map((choice) => (
+          <CheckRow
+            key={choice.id}
+            label={choice.label}
+            detail={choice.description}
+            radio
+            checked={choice.id === props.selected}
+            disabled={props.disabled}
+            onPress={() => props.onSelect(choice.id)}
+          />
+        ))}
+      </ListGroup>
+    </WebRadioGroup>
   )
 }
 

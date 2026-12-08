@@ -63,6 +63,8 @@ export function NavBar({
 }: NavBarProps) {
   const styles = useThemedStyles(stylesSheet)
   const onSheet = useContext(NavBarButtonOnSheetContext)
+  // When titleOpacity is supplied, PageTitle owns the screen's h1; keep the sticky mirror non-heading to avoid duplicate h1s.
+  const titleRole = titleOpacity ? undefined : ('header' as const)
   return (
     <NavBarButtonOnSheetContext value={grouped || onSheet}>
       <View
@@ -84,7 +86,7 @@ export function NavBar({
                     <Text
                       style={[styles.title, styles.titleButtonText]}
                       numberOfLines={1}
-                      accessibilityRole="header"
+                      accessibilityRole={titleRole}
                     >
                       {title}
                     </Text>
@@ -92,7 +94,7 @@ export function NavBar({
                 ) : title !== undefined && fileTitle ? (
                   <NavBarFileTitle title={title} />
                 ) : title !== undefined ? (
-                  <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+                  <Text style={styles.title} numberOfLines={1} accessibilityRole={titleRole}>
                     {title}
                   </Text>
                 ) : null}

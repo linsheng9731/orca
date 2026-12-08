@@ -1,6 +1,6 @@
-import { Clipboard, Laptop, ScanQrCode } from 'lucide-react-native'
+import { Clipboard, Laptop, ScanQrCode, SlidersHorizontal } from 'lucide-react-native'
 import { useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
 import { SheetPrimaryButton } from '../components/sheets/SheetPrimaryButton'
 import { SheetSecondaryButton } from '../components/sheets/SheetSecondaryButton'
 import { TextInputModal } from '../components/sheets/TextInputModal'
@@ -41,16 +41,33 @@ export function MobileHomeEmptyState(props: {
         />
       </ScrollView>
       <View style={[styles.foot, wide]}>
-        <SheetPrimaryButton
-          icon={ScanQrCode}
-          label={t('app.pairScan.scanCode', 'Scan code')}
-          onPress={props.onScanCode}
-        />
-        <SheetSecondaryButton
-          icon={Clipboard}
-          label={t('app.pairScan.pasteCode', 'Paste code')}
-          onPress={() => setPasting(true)}
-        />
+        {Platform.OS === 'web' ? (
+          <>
+            <SheetPrimaryButton
+              icon={Clipboard}
+              label={t('app.pairScan.pasteCode', 'Paste pairing code')}
+              onPress={() => setPasting(true)}
+            />
+            <SheetSecondaryButton
+              icon={SlidersHorizontal}
+              label={t('app.pairScan.manualConnect', 'Manual / WebSocket setup')}
+              onPress={props.onScanCode}
+            />
+          </>
+        ) : (
+          <>
+            <SheetPrimaryButton
+              icon={ScanQrCode}
+              label={t('app.pairScan.scanCode', 'Scan code')}
+              onPress={props.onScanCode}
+            />
+            <SheetSecondaryButton
+              icon={Clipboard}
+              label={t('app.pairScan.pasteCode', 'Paste code')}
+              onPress={() => setPasting(true)}
+            />
+          </>
+        )}
       </View>
       <TextInputModal
         visible={pasting}

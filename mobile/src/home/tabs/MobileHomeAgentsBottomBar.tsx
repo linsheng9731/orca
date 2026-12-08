@@ -9,6 +9,7 @@ import {
 } from '../../agents/agent-list-model'
 import { BottomDrawer } from '../../components/bottom-drawer/BottomDrawer'
 import { ListGroup, ListRow, SectionHeader } from '../../components/list/ListGroup'
+import { WebRadioGroup } from '../../components/list/WebRadioGroup'
 import { BottomSearchBar } from '../../components/nav-bar/BottomSearchBar'
 import { SheetHeader } from '../../components/nav-bar/SheetHeader'
 import type { HostProfile } from '../../host-catalog/host-profile'
@@ -38,6 +39,8 @@ export function MobileHomeAgentsBottomBar({
   onQueryChange,
   onCoveredHeightChange,
   onNewWorkspace,
+  inline = false,
+  maxWidth,
   ...filters
 }: FilterProps & {
   query: string
@@ -45,6 +48,8 @@ export function MobileHomeAgentsBottomBar({
   onCoveredHeightChange: (height: number) => void
   /** Absent while no computer is connected to start one on. */
   onNewWorkspace?: () => void
+  inline?: boolean
+  maxWidth?: number
 }) {
   const t = useMobileTranslation()
   const [showFilters, setShowFilters] = useState(false)
@@ -52,6 +57,8 @@ export function MobileHomeAgentsBottomBar({
   return (
     <>
       <BottomSearchBar
+        inline={inline}
+        maxWidth={maxWidth}
         value={query}
         onChangeText={onQueryChange}
         placeholder={t('agents.search.placeholder', 'Search agents')}
@@ -71,7 +78,8 @@ export function MobileHomeAgentsBottomBar({
             ? {
                 icon: Plus,
                 accessibilityLabel: t('home.bottomBar.newWorkspace', 'New workspace'),
-                onPress: onNewWorkspace
+                onPress: onNewWorkspace,
+                testID: 'agents-new-workspace-button'
               }
             : undefined
         }
@@ -112,20 +120,25 @@ function AgentsFilterSheet({
         />
       </View>
       <SectionHeader title={t('agents.options.groupBy', 'Group by')} first />
-      <ListGroup>
-        {AGENT_LIST_GROUP_BY_CHOICES.filter(
-          // Grouping one computer's agents by computer is one group; keep it only while picked.
-          (groupBy) => groupBy !== 'desktop' || hosts.length > 1 || view.groupBy === groupBy
-        ).map((groupBy) => (
-          <ListRow
-            key={groupBy}
-            title={groupByLabels[groupBy]}
-            selected={view.groupBy === groupBy}
-            accessibilityRole="radio"
-            onPress={() => onViewChange({ ...view, groupBy })}
-          />
-        ))}
-      </ListGroup>
+      <WebRadioGroup
+        label={t('agents.options.groupBy', 'Group by')}
+        dependencyKey={`${view.groupBy}:${hosts.length}`}
+      >
+        <ListGroup>
+          {AGENT_LIST_GROUP_BY_CHOICES.filter(
+            // Grouping one computer's agents by computer is one group; keep it only while picked.
+            (groupBy) => groupBy !== 'desktop' || hosts.length > 1 || view.groupBy === groupBy
+          ).map((groupBy) => (
+            <ListRow
+              key={groupBy}
+              title={groupByLabels[groupBy]}
+              selected={view.groupBy === groupBy}
+              accessibilityRole="radio"
+              onPress={() => onViewChange({ ...view, groupBy })}
+            />
+          ))}
+        </ListGroup>
+      </WebRadioGroup>
       <SectionHeader title={t('agents.filterSheet.show', 'Show')} />
       <ListGroup>
         <SwitchRow

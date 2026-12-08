@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useRef, type ReactNode } from 'react'
-import { Platform, Pressable, ScrollView, Text, type ScrollViewInstance } from 'react-native'
+import { Platform, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { CircleAlert } from 'lucide-react-native'
+import { MobileStateView } from '../components/feedback/MobileStateView'
+import { useResponsiveLayout } from '../layout/responsive-layout'
 import { folderWorkspaceKey } from '../../../src/shared/workspace/identity/workspace-scope'
 import {
   MobileNativeChatPinchZoom,
@@ -47,6 +50,9 @@ export function MobileBotGroupTranscript({
   roomId,
   data,
   members,
+  error,
+  onRetry,
+  onBack,
   onLoadEarlier,
   children
 }: {
@@ -56,11 +62,16 @@ export function MobileBotGroupTranscript({
   data: BotGroupTranscript | null
   /** Who is in the room, for its empty state. */
   members: readonly { id: string; name: string; avatar: MobileBotAvatarSource }[]
+  error?: string | null
+  onRetry?: () => void
+  onBack?: () => void
   onLoadEarlier?: () => void
   children: (fontScale: number) => ReactNode
 }) {
   const styles = useThemedStyles(groupStylesSheet)
   const t = useMobileTranslation()
+  const { isWideLayout } = useResponsiveLayout()
+  const isDesktopWide = Platform.OS === 'web' && isWideLayout
   const { fontScale, pinchGesture } = useMobileNativeChatPinchGesture()
   const hasItems = Boolean(data?.messages.length)
   const tail = useMobileNativeChatTailFollow({ scopeKey: roomId, hasItems })
@@ -90,8 +101,41 @@ export function MobileBotGroupTranscript({
   )
   // Memoized so local tail-follow state changes on scroll never rebuild loaded posts.
   const renderedPosts = useMemo(() => children(fontScale), [children, fontScale])
+  if (data === null) {
+    if (error) {
+      return (
+        <MobileStateView
+          icon={CircleAlert}
+          title={t('bots.groups.unavailableTitle', 'Group unavailable')}
+          message={error}
+          action={
+            onRetry
+              ? {
+                  label: t('common.retry', 'Retry'),
+                  onPress: onRetry
+                }
+              : undefined
+          }
+          secondaryAction={
+            onBack
+              ? {
+                  label: t('hostScreen.backToComputers', 'Back to computers'),
+                  onPress: onBack
+                }
+              : undefined
+          }
+        />
+      )
+    }
+    return (
+      <MobileStateView
+        loading
+        title={t('bots.groups.loadingConversation', 'Loading conversation…')}
+      />
+    )
+  }
   // A loaded room with no messages yet: who is in it, its name, and their names, as an empty chat shows.
-  if (data?.messages.length === 0) {
+  if (data.messages.length === 0) {
     return (
       <MobileNativeChatEmptyStateView
         picture={<MobileBotFaceStack faces={members} slot={EMPTY_FACES} />}
@@ -123,8 +167,16 @@ export function MobileBotGroupTranscript({
           <ScrollView
             ref={ref}
             keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={Platform.OS === 'web'}
             style={styles.grow}
-            contentContainerStyle={styles.transcript}
+            contentContainerStyle={[
+              styles.transcript,
+              isDesktopWide && {
+                maxWidth: 860,
+                width: '100%' as const,
+                alignSelf: 'center' as const
+              }
+            ]}
             onContentSizeChange={tail.pinToTailAfterContentResize}
             onLayout={tail.pinToTail}
             onScroll={(event) =>
@@ -142,14 +194,20 @@ export function MobileBotGroupTranscript({
             onMomentumScrollEnd={tail.endMomentum}
             scrollEventThrottle={32}
           >
-            {data?.hasEarlier && onLoadEarlier ? (
-              <Pressable accessibilityRole="button" onPress={onLoadEarlier}>
-                <Text style={[styles.notice, scaledType(typography.metaSize, fontScale, 4)]}>
-                  {t('bots.groups.loadEarlierMessages', 'Load earlier messages')}
-                </Text>
-              </Pressable>
-            ) : null}
-            {renderedPosts}
+            <View
+              {...(Platform.OS === 'web'
+                ? ({ dataSet: { orcaSelectable: 'true' } } as object)
+                : undefined)}
+            >
+              {data.hasEarlier && onLoadEarlier ? (
+                <Pressable accessibilityRole="button" onPress={onLoadEarlier}>
+                  <Text style={[styles.notice, scaledType(typography.metaSize, fontScale, 4)]}>
+                    {t('bots.groups.loadEarlierMessages', 'Load earlier messages')}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {renderedPosts}
+            </View>
           </ScrollView>
         </MobileNativeChatPinchZoom>
         <MobileNativeChatFloatingControls

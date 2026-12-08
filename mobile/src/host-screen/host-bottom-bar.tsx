@@ -26,15 +26,18 @@ function workspaceOptionsAccessibilityLabel(t: Translate, count: number): string
 // The host list's bar under the thumb: Workspace options, search (bots and workspaces) and New workspace.
 export function HostBottomBar({
   controller,
-  onCoveredHeightChange
+  onCoveredHeightChange,
+  inline = false
 }: {
   controller: HostScreenController
   onCoveredHeightChange: (height: number) => void
+  inline?: boolean
 }) {
   const t = useMobileTranslation()
   const { actions, activeFilterCount, connState, insets, state } = controller
   return (
     <BottomSearchBar
+      inline={inline}
       value={state.search}
       onChangeText={state.setSearch}
       placeholder={t('hostScreen.hostBottomBar.search', 'Search')}

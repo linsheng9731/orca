@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -10,6 +11,8 @@ import {
   type ViewStyle
 } from 'react-native'
 import {
+  ChevronLeft,
+  ChevronRight,
   Clipboard,
   Delete,
   GamepadDirectional,
@@ -51,7 +54,12 @@ import {
   isActiveTerminalBracketedPaste,
   sendTerminalHistoryText
 } from './send-terminal-history-text'
-import { TOOLBAR_LEADING_OFFSET, terminalToolbarStylesSheet } from './terminal-toolbar-styles'
+import {
+  TOOLBAR_HEIGHT,
+  TOOLBAR_LEADING_OFFSET,
+  terminalToolbarStylesSheet
+} from './terminal-toolbar-styles'
+import { COMPOSER_CONTROL_SIZE } from '../../../components/composer-input/composer-input-styles'
 import { agentKeysWidth, toolbarFillKeyIds, toolbarItemsWidth } from './terminal-toolbar-fill-keys'
 import type { useTerminalKeyRowTouch } from './use-terminal-key-row-touch'
 
@@ -123,6 +131,107 @@ export function MobileTerminalToolbar({
   const [padAnchor, setPadAnchor] = useState<number | null>(null)
   // The room the items have, so spare room can take a few more keys.
   const [viewportWidth, setViewportWidth] = useState(0)
+  const [contentWidth, setContentWidth] = useState(0)
+  const [scrollX, setScrollX] = useState(0)
+  const itemsWrapDomRef = useRef<HTMLElement | null>(null)
+  const leftNudgeDomRef = useRef<HTMLElement | null>(null)
+  const rightNudgeDomRef = useRef<HTMLElement | null>(null)
+  const pendingNudgeFocusRef = useRef<'left' | 'right' | null>(null)
+  const isWebOverflow = Platform.OS === 'web' && viewportWidth > 0 && contentWidth > viewportWidth + 2
+  const canScrollLeft = isWebOverflow && scrollX > 2
+  const canScrollRight = isWebOverflow && scrollX + viewportWidth < contentWidth - 2
+  const useIsomorphicLayoutEffect = Platform.OS === 'web' ? useLayoutEffect : useEffect
+  useIsomorphicLayoutEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const targetSide = pendingNudgeFocusRef.current
+    if (!targetSide) {
+      return
+    }
+    pendingNudgeFocusRef.current = null
+    const opposite = targetSide === 'left' ? leftNudgeDomRef.current : rightNudgeDomRef.current
+    if (
+      opposite?.isConnected &&
+      opposite.getAttribute('aria-disabled') !== 'true' &&
+      !(opposite as HTMLButtonElement).disabled
+    ) {
+      opposite.focus()
+      return
+    }
+    const fallbackKey = itemsWrapDomRef.current?.querySelector<HTMLElement>(
+      '[role="button"]:not([aria-disabled="true"])'
+    )
+    fallbackKey?.focus()
+  }, [canScrollLeft, canScrollRight])
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      return undefined
+    }
+    const wrap = itemsWrapDomRef.current
+    if (!wrap) {
+      return undefined
+    }
+    const findScroller = (): HTMLElement | null => {
+      const candidates = [wrap, ...Array.from(wrap.querySelectorAll<HTMLElement>('*'))]
+      return candidates.find((el) => el.scrollWidth > el.clientWidth + 1) ?? null
+    }
+    // Override React Native Web's ScrollView scrollbar-hiding class so desktop users can drag the horizontal scrollbar.
+    const scroller = findScroller()
+    if (scroller) {
+      if (isWebOverflow) {
+        scroller.setAttribute('data-orca-show-scrollbar', 'true')
+      } else {
+        scroller.removeAttribute('data-orca-show-scrollbar')
+      }
+    }
+    const onWheel = (event: WheelEvent) => {
+      const targetScroller = findScroller()
+      if (!targetScroller) {
+        return
+      }
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && event.deltaY !== 0) {
+        targetScroller.scrollLeft += event.deltaY
+        setScrollX(targetScroller.scrollLeft)
+        event.preventDefault()
+      }
+    }
+    wrap.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      scroller?.removeAttribute('data-orca-show-scrollbar')
+      wrap.removeEventListener('wheel', onWheel)
+    }
+  }, [viewportWidth, contentWidth, isWebOverflow])
+
+  const nudgeScroll = (delta: number) => {
+    const maxScroll = Math.max(0, contentWidth - viewportWidth)
+    const nextX = Math.max(0, Math.min(maxScroll, scrollX + delta))
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const hittingLeftEnd = delta < 0 && nextX <= 2
+      const hittingRightEnd = delta > 0 && nextX + viewportWidth >= contentWidth - 2
+      if (hittingLeftEnd || hittingRightEnd) {
+        const activeBtn = delta > 0 ? rightNudgeDomRef.current : leftNudgeDomRef.current
+        const oppositeBtn = delta > 0 ? leftNudgeDomRef.current : rightNudgeDomRef.current
+        if (
+          document.activeElement === activeBtn ||
+          document.activeElement === document.body ||
+          document.activeElement === document.documentElement
+        ) {
+          if (
+            oppositeBtn?.isConnected &&
+            oppositeBtn.getAttribute('aria-disabled') !== 'true' &&
+            !(oppositeBtn as HTMLButtonElement).disabled
+          ) {
+            oppositeBtn.focus()
+          }
+          pendingNudgeFocusRef.current = delta > 0 ? 'left' : 'right'
+        }
+      }
+    }
+    scrollRef.current?.scrollTo({ x: nextX, animated: true })
+    setScrollX(nextX)
+  }
   const [placement, setPlacement] = useState<TerminalDirectionPadPlacement>(
     DEFAULT_DIRECTION_PAD_PLACEMENT
   )
@@ -341,19 +450,75 @@ export function MobileTerminalToolbar({
           onPlacementChange={persistPlacement}
         />
       ) : null}
-      <View ref={keepsKeyboard} style={styles.pill} {...touch.rowTouchHandlers}>
-        <View style={styles.items}>
+      <View
+        ref={keepsKeyboard}
+        style={[styles.pill, isWebOverflow && { height: TOOLBAR_HEIGHT + 8 }]}
+        {...touch.rowTouchHandlers}
+      >
+        <View
+          ref={
+            Platform.OS === 'web'
+              ? (node) => {
+                  itemsWrapDomRef.current = node as unknown as HTMLElement | null
+                }
+              : undefined
+          }
+          style={[
+            styles.items,
+            isWebOverflow && {
+              flexDirection: 'row',
+              alignItems: 'center',
+              height: COMPOSER_CONTROL_SIZE + 8
+            }
+          ]}
+        >
+          {isWebOverflow ? (
+            <Pressable
+              style={({ pressed }) => [
+                {
+                  width: 24,
+                  height: 30,
+                  borderRadius: 6,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: canScrollLeft ? (pressed ? 0.6 : 1) : 0.3
+                }
+              ]}
+              disabled={!canScrollLeft}
+              ref={
+                Platform.OS === 'web'
+                  ? (node) => {
+                      leftNudgeDomRef.current = node as unknown as HTMLElement | null
+                    }
+                  : undefined
+              }
+              onPress={() => nudgeScroll(-Math.max(120, Math.round(viewportWidth * 0.7)))}
+              accessibilityRole="button"
+              accessibilityLabel={t('session.terminalToolbar.scrollKeysLeft', 'Scroll keys left')}
+            >
+              <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2.2} />
+            </Pressable>
+          ) : null}
           <ScrollView
             ref={scrollRef}
             horizontal
             onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
-            style={statusShown && styles.hiddenItems}
+            onContentSizeChange={(w) => setContentWidth(w)}
+            style={[isWebOverflow && { flex: 1 }, statusShown && styles.hiddenItems]}
             pointerEvents={statusShown ? 'none' : 'auto'}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.itemsContent}
+            showsHorizontalScrollIndicator={Platform.OS === 'web'}
+            contentContainerStyle={[styles.itemsContent, isWebOverflow && { paddingBottom: 2 }]}
+            {...(Platform.OS === 'web' && isWebOverflow
+              ? ({ dataSet: { orcaShowScrollbar: 'true' } } as object)
+              : {})}
             // Why: default tap handling makes the first key tap dismiss the keyboard and get swallowed (#5106).
             keyboardShouldPersistTaps="always"
-            onScroll={touch.onScroll}
+            onScroll={(event) => {
+              if (Platform.OS === 'web') {
+                setScrollX(event.nativeEvent.contentOffset.x)
+              }
+              touch.onScroll(event)
+            }}
             scrollEventThrottle={16}
           >
             {items.map(render)}
@@ -375,6 +540,33 @@ export function MobileTerminalToolbar({
               fillKeyIds.map(builtInKey)
             )}
           </ScrollView>
+          {isWebOverflow ? (
+            <Pressable
+              style={({ pressed }) => [
+                {
+                  width: 24,
+                  height: 30,
+                  borderRadius: 6,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  opacity: canScrollRight ? (pressed ? 0.6 : 1) : 0.3
+                }
+              ]}
+              disabled={!canScrollRight}
+              ref={
+                Platform.OS === 'web'
+                  ? (node) => {
+                      rightNudgeDomRef.current = node as unknown as HTMLElement | null
+                    }
+                  : undefined
+              }
+              onPress={() => nudgeScroll(Math.max(120, Math.round(viewportWidth * 0.7)))}
+              accessibilityRole="button"
+              accessibilityLabel={t('session.terminalToolbar.scrollKeysRight', 'Scroll keys right')}
+            >
+              <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2.2} />
+            </Pressable>
+          ) : null}
           {statusShown ? (
             <View style={styles.status} pointerEvents="box-none">
               {status}

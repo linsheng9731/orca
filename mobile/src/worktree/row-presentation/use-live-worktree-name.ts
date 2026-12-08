@@ -6,6 +6,7 @@ import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { subscribeSharedClientEvents } from '../../transport/connection/shared-client-events'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import { sessionWorktreeRecordRead } from '../catalog/session-worktree-record-operations'
+import { worktreeCatalogRead } from '../catalog/worktree-catalog-operations'
 import { getLiveWorktreeDisplayName } from './worktree-display-name'
 import {
   getFloatingWorkspaceTitle,
@@ -18,6 +19,17 @@ import {
 } from '../navigation/worktree-show-resolution'
 
 const WORKTREE_NAME_FALLBACK_POLL_MS = 3000
+
+function fallbackWorktreeNameFromId(worktreeId: string): string {
+  const trimmed = worktreeId.trim()
+  if (!trimmed) {
+    return ''
+  }
+  const separatorIndex = trimmed.indexOf('::')
+  const target = separatorIndex >= 0 ? trimmed.slice(separatorIndex + 2) : trimmed
+  const cleaned = target.replace(/[\\/]+$/, '')
+  return cleaned.split(/[\\/]/).filter(Boolean).at(-1) ?? trimmed
+}
 
 type Params = {
   client: RpcClient | null
@@ -45,7 +57,8 @@ export function useLiveWorktreeName({
   const t = useMobileTranslation()
   // Floating workspaces have no worktree record; probing would keep fallback polling forever.
   const isFloatingWorkspace = isFloatingWorkspaceWorktreeId(worktreeId)
-  const routeNameHint = routeName?.trim() ?? ''
+  const routeNameHint =
+    routeName?.trim() || (isFloatingWorkspace ? '' : fallbackWorktreeNameFromId(worktreeId))
   const [worktreeName, setWorktreeName] = useState<{
     worktreeId: string
     name: string
@@ -125,6 +138,57 @@ export function useLiveWorktreeName({
           // Read selector_not_found before skip interpretation; only its confirmed code proves deletion.
           const accepted = sessionWorktreeRecordRead.interpret(response)
           if (!accepted.accepted) {
+            const errorCode =
+              response && typeof response === 'object' && 'error' in response
+                ? (response as { error?: { code?: string } }).error?.code
+                : undefined
+            // Older or minimal hosts without worktree.show still serve live names via worktree.ps.
+            if (errorCode === 'method_not_found' || errorCode === 'unknown_method') {
+              const psReply = await worktreeCatalogRead.request(client)
+              if (stale || refreshSuperseded) {
+                return
+              }
+              const parsed = worktreeCatalogRead.interpret(psReply)
+              const rawRows = parsed.accepted && Array.isArray(parsed.value.worktrees)
+                ? parsed.value.worktrees
+                : []
+              const rows = rawRows.filter(
+                (
+                  item
+                ): item is {
+                  worktreeId?: string
+                  id?: string
+                  displayName?: string | null
+                  repo?: string | null
+                  path?: string | null
+                  hostId?: string | null
+                  branch?: string | null
+                } => typeof item === 'object' && item !== null
+              )
+              const matched = rows.find((item) => (item.worktreeId ?? item.id) === worktreeId)
+              const liveName = matched ? getLiveWorktreeDisplayName([matched], worktreeId) : null
+              if (liveName) {
+                const path = typeof matched?.path === 'string' && matched.path ? matched.path : null
+                const hostId = typeof matched?.hostId === 'string' ? matched.hostId : null
+                const branch =
+                  typeof matched?.branch === 'string'
+                    ? matched.branch.replace(/^refs\/heads\//, '') || null
+                    : null
+                setWorktreeName((current) =>
+                  current.worktreeId === worktreeId &&
+                  current.name === liveName &&
+                  current.path === path &&
+                  current.hostId === hostId &&
+                  current.branch === branch
+                    ? current
+                    : { worktreeId, name: liveName, path, hostId, branch }
+                )
+              }
+              hasSuccessfulRefresh = true
+              if (eventStreamReady) {
+                stopFallbackPoll()
+              }
+            }
             return
           }
           const worktree = accepted.value

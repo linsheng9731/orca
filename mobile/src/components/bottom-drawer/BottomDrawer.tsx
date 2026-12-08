@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
   ReduceMotion,
@@ -73,6 +73,11 @@ export function useOptionPager<Key extends string>() {
 
   const open = useCallback(
     (key: Key) => {
+      if (Platform.OS === 'web') {
+        slide.value = 0
+        setPage(key)
+        return
+      }
       slide.value = 1
       setPage(key)
       slide.value = withTiming(0, pageTiming(reducedMotion))
@@ -80,6 +85,11 @@ export function useOptionPager<Key extends string>() {
     [reducedMotion, slide]
   )
   const close = useCallback(() => {
+    if (Platform.OS === 'web') {
+      slide.value = 1
+      setPage(null)
+      return
+    }
     slide.value = withTiming(1, pageTiming(reducedMotion), (finished) => {
       if (finished) {
         runOnJS(setPage)(null)
@@ -90,6 +100,12 @@ export function useOptionPager<Key extends string>() {
   /** Close, then run `after` once the page is gone, e.g. to clear what it showed. */
   const closeThen = useCallback(
     (after: () => void) => {
+      if (Platform.OS === 'web') {
+        slide.value = 1
+        setPage(null)
+        after()
+        return
+      }
       slide.value = withTiming(1, pageTiming(reducedMotion), (finished) => {
         if (finished) {
           runOnJS(setPage)(null)
@@ -119,6 +135,24 @@ export function useOptionPager<Key extends string>() {
 
 export type OptionPagerControls<Key extends string> = ReturnType<typeof useOptionPager<Key>>
 
+const OPTION_PAGER_FOCUSABLE_SELECTOR =
+  'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), [role="button"]:not([aria-disabled="true"]):not([tabindex="-1"]), [role="radio"]:not([aria-disabled="true"]):not([tabindex="-1"]), [role="checkbox"]:not([aria-disabled="true"]):not([tabindex="-1"]), [role="switch"]:not([aria-disabled="true"]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])'
+
+function findFirstOptionPagerFocusable(root: HTMLElement | null): HTMLElement | null {
+  if (!root) {
+    return null
+  }
+  return (
+    Array.from(root.querySelectorAll<HTMLElement>(OPTION_PAGER_FOCUSABLE_SELECTOR)).find(
+      (el) =>
+        el.isConnected &&
+        el.getClientRects().length > 0 &&
+        el.getAttribute('aria-hidden') !== 'true' &&
+        !el.closest('[aria-hidden="true"], [inert]')
+    ) ?? null
+  )
+}
+
 // Keep the main sheet laid out under its page so opening or closing it cannot change drawer height.
 export function OptionPager(props: {
   pager: { slide: SharedValue<number>; reducedMotion: boolean }
@@ -130,6 +164,10 @@ export function OptionPager(props: {
   const styles = useThemedStyles(stylesSheet)
   const [width, setWidth] = useState(0)
   const [mainHeight, setMainHeight] = useState<number | null>(null)
+  const mainDomRef = useRef<HTMLElement | null>(null)
+  const pageDomRef = useRef<HTMLElement | null>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
+  const wasPageOpenRef = useRef(false)
   const { slide, reducedMotion } = props.pager
   // Web has no worklet plugin; mapper hooks need this explicit dependency list.
   const pageStyle = useAnimatedStyle(
@@ -152,10 +190,79 @@ export function OptionPager(props: {
     [slide, under]
   )
   const pageOpen = props.page !== null
+
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const mainEl = mainDomRef.current
+    const pageEl = pageDomRef.current
+    const wasOpen = wasPageOpenRef.current
+    wasPageOpenRef.current = pageOpen
+    if (pageOpen) {
+      if (!wasOpen) {
+        const active = document.activeElement
+        openerRef.current =
+          active instanceof HTMLElement && mainEl?.contains(active) ? active : null
+      }
+      if (pageEl) {
+        pageEl.removeAttribute('aria-hidden')
+        ;(pageEl as HTMLElement & { inert?: boolean }).inert = false
+        // Focus into the visible subpage BEFORE marking main inert so no frame observes BODY or hidden focus.
+        const active = document.activeElement
+        if (!(active instanceof HTMLElement && pageEl.contains(active))) {
+          const target = findFirstOptionPagerFocusable(pageEl)
+          if (target) {
+            target.focus()
+          } else {
+            pageEl.setAttribute('tabindex', '-1')
+            pageEl.focus()
+          }
+        }
+      }
+      if (mainEl) {
+        mainEl.setAttribute('aria-hidden', 'true')
+        ;(mainEl as HTMLElement & { inert?: boolean }).inert = true
+      }
+      return
+    }
+    if (mainEl) {
+      mainEl.removeAttribute('aria-hidden')
+      ;(mainEl as HTMLElement & { inert?: boolean }).inert = false
+      if (wasOpen) {
+        const opener = openerRef.current
+        openerRef.current = null
+        const target =
+          opener &&
+          opener.isConnected &&
+          mainEl.contains(opener) &&
+          opener.getClientRects().length > 0 &&
+          !opener.closest('[aria-hidden="true"], [inert]')
+            ? opener
+            : findFirstOptionPagerFocusable(mainEl)
+        target?.focus()
+      }
+    }
+  }, [pageOpen])
+
+  const setMainRef =
+    Platform.OS === 'web'
+      ? (node: unknown) => {
+          mainDomRef.current = node as HTMLElement | null
+        }
+      : undefined
+  const setPageRef =
+    Platform.OS === 'web'
+      ? (node: unknown) => {
+          pageDomRef.current = node as HTMLElement | null
+        }
+      : undefined
+
   if (props.fill) {
     return (
       <View style={styles.fill} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
         <Animated.View
+          ref={setMainRef}
           style={[styles.fill, mainStyle]}
           pointerEvents={pageOpen ? 'none' : 'auto'}
           aria-hidden={pageOpen}
@@ -164,7 +271,9 @@ export function OptionPager(props: {
           {pageOpen && <Animated.View pointerEvents="none" style={[styles.dim, dimStyle]} />}
         </Animated.View>
         {pageOpen && (
-          <Animated.View style={[styles.fillPage, pageStyle]}>{props.page}</Animated.View>
+          <Animated.View ref={setPageRef} style={[styles.fillPage, pageStyle]}>
+            {props.page}
+          </Animated.View>
         )}
       </View>
     )
@@ -175,6 +284,7 @@ export function OptionPager(props: {
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       <Animated.View
+        ref={setMainRef}
         style={[pageOpen && styles.underlay, mainStyle]}
         // Measured while under a page too, so a change behind the page does not jump on the way out.
         onLayout={(event) => setMainHeight(event.nativeEvent.layout.height)}
@@ -184,7 +294,11 @@ export function OptionPager(props: {
         {props.main}
         {pageOpen && <Animated.View pointerEvents="none" style={[styles.dim, dimStyle]} />}
       </Animated.View>
-      {pageOpen && <Animated.View style={[styles.page, pageStyle]}>{props.page}</Animated.View>}
+      {pageOpen && (
+        <Animated.View ref={setPageRef} style={[styles.page, pageStyle]}>
+          {props.page}
+        </Animated.View>
+      )}
     </View>
   )
 }

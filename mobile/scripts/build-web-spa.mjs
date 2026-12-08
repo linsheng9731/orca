@@ -101,7 +101,9 @@ async function collectRoutes(dir, prefix = '.') {
     const ext = extname(entry.name)
     if (!['.tsx', '.ts', '.jsx', '.js'].includes(ext)) continue
     const isWeb = entry.name.endsWith(`.web${ext}`)
-    const baseName = isWeb ? entry.name.slice(0, -(`.web${ext}`).length) : entry.name.slice(0, -ext.length)
+    const baseName = isWeb
+      ? entry.name.slice(0, -`.web${ext}`.length)
+      : entry.name.slice(0, -ext.length)
     const key = `${prefix}/${baseName}${ext}`
 
     // Root _layout uses standalone SPA override; app/h/[hostId]/*.web.tsx render screens directly without native WebView shell.
@@ -113,11 +115,21 @@ async function collectRoutes(dir, prefix = '.') {
       byRouteKey.set(key, join(spaDir, 'screens', 'pair-scan.tsx'))
       continue
     }
+    // Standalone browser SPA renders EditHostScreen directly (mobile-web-shell's edit.web.tsx defers to native).
+    if (key === './h/[hostId]/edit.tsx') {
+      byRouteKey.set(key, join(appDir, 'h', '[hostId]', 'edit.tsx'))
+      continue
+    }
     if (isWeb) {
       byRouteKey.set(key, full)
     } else if (!byRouteKey.has(key)) {
       byRouteKey.set(key, full)
     }
+  }
+  // Alias /settings/appearance to /appearance-settings for direct deep links on standalone web.
+  const appearanceRoute = byRouteKey.get('./appearance-settings.tsx')
+  if (appearanceRoute && !byRouteKey.has('./settings/appearance.tsx')) {
+    byRouteKey.set('./settings/appearance.tsx', appearanceRoute)
   }
   return byRouteKey
 }
@@ -127,9 +139,7 @@ function generateRouteManifestSource(routeMap) {
   const imports = entries
     .map(([, filePath], idx) => `import * as r${idx} from ${JSON.stringify(filePath)};`)
     .join('\n')
-  const mapEntries = entries
-    .map(([key], idx) => `  ${JSON.stringify(key)}: r${idx}`)
-    .join(',\n')
+  const mapEntries = entries.map(([key], idx) => `  ${JSON.stringify(key)}: r${idx}`).join(',\n')
 
   return `${imports}
 const ROUTES = {
@@ -208,28 +218,44 @@ const spaResolverPlugin = {
     }))
 
     // 4. expo-modules-core/build/ts-declarations/global.js has type-only imports compiled as runtime imports
-    build.onLoad({ filter: /expo-modules-core[\\/]build[\\/]ts-declarations[\\/]global\.js$/ }, () => ({
-      contents: 'export {};\n',
-      loader: 'js'
-    }))
+    build.onLoad(
+      { filter: /expo-modules-core[\\/]build[\\/]ts-declarations[\\/]global\.js$/ },
+      () => ({
+        contents: 'export {};\n',
+        loader: 'js'
+      })
+    )
   }
 }
 
 function buildHtml(entryFile) {
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Orca Web</title>
     <style>
+      :root {
+        --orca-bg: #111111;
+        --orca-surface: #18181b;
+        --orca-raised: #202024;
+        --orca-hover: rgba(255, 255, 255, 0.08);
+        --orca-border: rgba(255, 255, 255, 0.12);
+        --orca-ring: #3b82f6;
+        --orca-text: #f4f4f5;
+        --orca-text-muted: #a1a1aa;
+        --orca-scrollbar: rgba(255, 255, 255, 0.18);
+        --orca-scrollbar-hover: rgba(255, 255, 255, 0.34);
+      }
       html, body, #root {
         margin: 0;
         padding: 0;
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background-color: #111111;
+        background-color: var(--orca-bg);
+        color: var(--orca-text);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         -webkit-font-smoothing: antialiased;
       }
@@ -239,6 +265,85 @@ function buildHtml(entryFile) {
       }
       * {
         box-sizing: border-box;
+        scrollbar-width: thin;
+        scrollbar-color: var(--orca-scrollbar) transparent;
+      }
+      *::-webkit-scrollbar {
+        width: 7px;
+        height: 7px;
+      }
+      *::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      *::-webkit-scrollbar-thumb {
+        background-color: var(--orca-scrollbar);
+        border-radius: 999px;
+      }
+      *::-webkit-scrollbar-thumb:hover {
+        background-color: var(--orca-scrollbar-hover);
+      }
+      [data-orca-show-scrollbar="true"],
+      [data-orca-show-scrollbar="true"] > div {
+        scrollbar-width: auto !important;
+        scrollbar-color: auto !important;
+        overflow-x: scroll !important;
+      }
+      [data-orca-show-scrollbar="true"]::-webkit-scrollbar,
+      [data-orca-show-scrollbar="true"] > div::-webkit-scrollbar {
+        display: block !important;
+        -webkit-appearance: none !important;
+        width: 7px !important;
+        height: 7px !important;
+      }
+      [data-orca-show-scrollbar="true"]::-webkit-scrollbar-track,
+      [data-orca-show-scrollbar="true"] > div::-webkit-scrollbar-track {
+        background: transparent !important;
+      }
+      [data-orca-show-scrollbar="true"]::-webkit-scrollbar-thumb,
+      [data-orca-show-scrollbar="true"] > div::-webkit-scrollbar-thumb {
+        background-color: var(--orca-scrollbar) !important;
+        border-radius: 999px !important;
+      }
+      [role="button"]:not([aria-disabled="true"]),
+      [role="tab"]:not([aria-disabled="true"]),
+      [role="menuitem"]:not([aria-disabled="true"]),
+      [role="radio"]:not([aria-disabled="true"]),
+      [role="checkbox"]:not([aria-disabled="true"]),
+      [role="switch"]:not([aria-disabled="true"]),
+      a[href] {
+        cursor: pointer;
+        transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+      }
+      [role="separator"][aria-orientation="vertical"] {
+        cursor: col-resize;
+      }
+      [role="button"]:focus-visible,
+      [role="tab"]:focus-visible,
+      [role="menuitem"]:focus-visible,
+      [role="radio"]:focus-visible,
+      [role="checkbox"]:focus-visible,
+      [role="switch"]:focus-visible,
+      [role="separator"]:focus-visible,
+      a[href]:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--orca-ring);
+        outline-offset: 2px;
+      }
+      [data-orca-field-focus="true"] {
+        box-shadow: 0 0 0 2px var(--orca-ring);
+      }
+      input, textarea, [data-orca-selectable="true"], [data-orca-selectable="true"] * {
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        [data-orca-hover="row"]:not([aria-disabled="true"]):hover,
+        [role="menuitem"]:not([aria-disabled="true"]):hover {
+          background-color: var(--orca-hover) !important;
+        }
+        [data-orca-hover="button"]:not([aria-disabled="true"]):hover {
+          filter: brightness(1.08);
+        }
       }
     </style>
   </head>
@@ -289,7 +394,19 @@ export async function buildWebSpa() {
     sourcemap: true,
     minify: false,
     jsx: 'automatic',
-    resolveExtensions: ['.web.tsx', '.web.ts', '.web.jsx', '.web.js', '.tsx', '.ts', '.jsx', '.js', '.mjs', '.cjs', '.json'],
+    resolveExtensions: [
+      '.web.tsx',
+      '.web.ts',
+      '.web.jsx',
+      '.web.js',
+      '.tsx',
+      '.ts',
+      '.jsx',
+      '.js',
+      '.mjs',
+      '.cjs',
+      '.json'
+    ],
     nodePaths: [join(mobileDir, 'node_modules')],
     loader: {
       '.js': 'jsx',

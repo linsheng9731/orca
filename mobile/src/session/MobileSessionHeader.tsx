@@ -1,8 +1,9 @@
-import { useRef, useSyncExternalStore } from 'react'
-import { StyleSheet, View, type HostInstance } from 'react-native'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { Platform, StyleSheet, View, type HostInstance } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { GestureDetector } from 'react-native-gesture-handler'
 import { ChevronLeft, ListChecks, MoreHorizontal, PanelLeftOpen } from 'lucide-react-native'
+import { useResponsiveLayout } from '../layout/responsive-layout'
 import { MobileBotAvatar } from '../bots/MobileBotAvatar'
 import { NavBar, NavBarRefreshLine } from '../components/nav-bar/NavBar'
 import { useRefreshHint } from '../query/refresh-hint'
@@ -27,6 +28,7 @@ import { useThemedStyles } from '../theme/themed-styles'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useHostSidebarReveal } from '../layout/host-sidebar-reveal'
+import { useRouteShown } from '../navigation/route-shown'
 import type { MobileSessionController } from './use-mobile-session-controller'
 import { useTopChromeSpace } from '../layout/use-top-chrome-space'
 import { useKeyboardPersistingTaps } from '../platform/keyboard/keyboard-persisting-taps'
@@ -89,6 +91,8 @@ export function MobileSessionHeader({
     })
   }
   const revealSidebar = useHostSidebarReveal()
+  const { isWideLayout } = useResponsiveLayout()
+  const hideBackInDesktopSplit = Platform.OS === 'web' && isWideLayout
   const topChrome = useTopChromeSpace()
   // Why: the first tap must reach the bar with the keyboard open instead of only dismissing it (#5106).
   const keepsKeyboard = useKeyboardPersistingTaps('handled')
@@ -107,24 +111,39 @@ export function MobileSessionHeader({
   const workspace = routeBot
     ? routeBot.bot.name
     : worktreeName || t('session.header.terminalTitle', 'Terminal')
+  const routeShown = useRouteShown()
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !routeShown || typeof document === 'undefined') {
+      return undefined
+    }
+    const previous = document.title
+    document.title = workspace ? `${workspace} — Orca` : 'Orca Web'
+    return () => {
+      document.title = previous
+    }
+  }, [routeShown, workspace])
   // A bot's place line says how it's doing (Paused, Working…), as its header always has.
   const place = routeBot && botStatus ? `${routeBot.bot.name} · ${botStatus.line}` : workspace
-  const leading = (
-    <>
-      {revealSidebar ? (
-        <NavBarButton
-          accessibilityLabel={t('session.header.showSidebar', 'Show sidebar')}
-          icon={PanelLeftOpen}
-          onPress={press(revealSidebar)}
-        />
-      ) : null}
-      <NavBarButton
-        accessibilityLabel={t('session.header.backToWorktrees', 'Back to worktrees')}
-        icon={ChevronLeft}
-        onPress={press(requestLeaveSession)}
-      />
-    </>
-  )
+  const leading =
+    revealSidebar || !hideBackInDesktopSplit ? (
+      <>
+        {revealSidebar ? (
+          <NavBarButton
+            testID="sidebar-show-button"
+            accessibilityLabel={t('session.header.showSidebar', 'Show sidebar')}
+            icon={PanelLeftOpen}
+            onPress={press(revealSidebar)}
+          />
+        ) : null}
+        {!hideBackInDesktopSplit ? (
+          <NavBarButton
+            accessibilityLabel={t('session.header.backToWorktrees', 'Back to worktrees')}
+            icon={ChevronLeft}
+            onPress={press(requestLeaveSession)}
+          />
+        ) : null}
+      </>
+    ) : undefined
   // The tab is the title; with none open, the workspace is.
   const title = active ? (
     <MobileSessionTitleBlock
@@ -189,6 +208,8 @@ export function MobileSessionHeader({
         tabs={tabs}
         activeTabId={activeSessionTabId}
         active={sidebar.docked && sidebar.open}
+        expanded={sidebar.open}
+        controlsId={sidebar.shown ? 'orca-session-tab-sidebar' : undefined}
         onPress={press(sidebar.toggle)}
       />
     </>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { FlatList, StyleSheet, View } from 'react-native'
+import { FlatList, Platform, StyleSheet, View } from 'react-native'
 import { Plus } from 'lucide-react-native'
 
 import { radii, spacing } from '../../theme/mobile-theme'
@@ -8,6 +8,7 @@ import { useMobileColorScheme, useMobileColors } from '../../theme/use-mobile-co
 import { BottomDrawer } from '../bottom-drawer/BottomDrawer'
 import { BOTTOM_DRAWER_HIDE_DURATION_MS } from '../bottom-drawer/bottom-drawer-constants'
 import { LIST_LEADING_INSET, LIST_ROW_PADDING, ListGroup, ListRow } from '../list/ListGroup'
+import { WebRadioGroup } from '../list/WebRadioGroup'
 import { SheetHeader } from '../nav-bar/SheetHeader'
 
 type PickerListItem = { id: string; label: string; detail?: string }
@@ -63,6 +64,12 @@ export function PickerListDrawer<T extends PickerListItem>({
       if (closeTimerRef.current) {
         clearTimeout(closeTimerRef.current)
       }
+      // On web, switch drawers synchronously so no zero-modal gap leaks focus to the background screen.
+      if (Platform.OS === 'web') {
+        onSelect(item)
+        onClose()
+        return
+      }
       setClosing(true)
       closeTimerRef.current = setTimeout(() => {
         closeTimerRef.current = null
@@ -76,6 +83,10 @@ export function PickerListDrawer<T extends PickerListItem>({
   const closeThenAct = useCallback((act: () => void) => {
     if (closeTimerRef.current) {
       clearTimeout(closeTimerRef.current)
+    }
+    if (Platform.OS === 'web') {
+      act()
+      return
     }
     setClosing(true)
     closeTimerRef.current = setTimeout(() => {
@@ -94,25 +105,37 @@ export function PickerListDrawer<T extends PickerListItem>({
       <View style={styles.header}>
         <SheetHeader title={title} />
       </View>
-      <FlatList
-        data={items}
-        extraData={colorScheme}
-        keyExtractor={(item) => item.id}
-        style={styles.group}
-        contentContainerStyle={items.length === 0 ? styles.emptyContent : undefined}
-        keyboardShouldPersistTaps="handled"
-        nestedScrollEnabled
-        ItemSeparatorComponent={renderIcon ? PickerIconSeparator : PickerSeparator}
-        renderItem={({ item }) => (
-          <ListRow
-            title={item.label}
-            subtitle={item.detail || undefined}
-            leading={renderIcon ? (renderIcon(item) ?? null) : undefined}
-            selected={item.id === selectedId}
-            onPress={() => closeThenSelect(item)}
-          />
-        )}
-      />
+      <WebRadioGroup
+        label={title}
+        dependencyKey={`${selectedId}:${items.length}`}
+        onSelectRadio={(index) => {
+          const item = items[index]
+          if (item) {
+            onSelect(item)
+          }
+        }}
+      >
+        <FlatList
+          data={items}
+          extraData={`${colorScheme}:${selectedId}`}
+          keyExtractor={(item) => item.id}
+          style={styles.group}
+          contentContainerStyle={items.length === 0 ? styles.emptyContent : undefined}
+          keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
+          ItemSeparatorComponent={renderIcon ? PickerIconSeparator : PickerSeparator}
+          renderItem={({ item }) => (
+            <ListRow
+              title={item.label}
+              subtitle={item.detail || undefined}
+              leading={renderIcon ? (renderIcon(item) ?? null) : undefined}
+              selected={item.id === selectedId}
+              accessibilityRole="radio"
+              onPress={() => closeThenSelect(item)}
+            />
+          )}
+        />
+      </WebRadioGroup>
       {action ? (
         <ListGroup style={styles.action} separatorInset={LIST_LEADING_INSET}>
           <ListRow

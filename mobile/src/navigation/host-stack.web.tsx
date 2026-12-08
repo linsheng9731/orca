@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Navigator, usePathname } from 'expo-router'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -10,6 +10,7 @@ import { readReduceMotion } from '../platform/accessibility/use-reduced-motion.w
 import { useShellOpenTarget } from './use-shell-open-target.web'
 import { useReportedPageLocation } from './use-reported-page-location.web'
 import { BackClaimScopeContext, RouteShownContext } from './route-shown'
+import { restoreWebRouteFocusNow } from './web-route-focus'
 import {
   RouteScreenPaintProvider,
   reportAfterFirstPaint,
@@ -82,6 +83,14 @@ function HostStackView({ animation }: { animation: HostStackAnimation }) {
   // A stack that starts with a route beneath the top (the host list under a shell-opened target) draws only the top until a screen paints, so the two don't compete.
   const [released, setReleased] = useState(routes.length === 1)
   const release = useCallback(() => setReleased(true), [])
+  // Standalone web screens do not invoke the native paint bridge; release after the first frame so pushed routes keep screens beneath mounted.
+  useEffect(() => {
+    if (released) {
+      return undefined
+    }
+    const frame = requestAnimationFrame(() => setReleased(true))
+    return () => cancelAnimationFrame(frame)
+  }, [released])
 
   // Derive during render so a pop’s first frame still contains its outgoing screen.
   if (shown.routes !== routes) {
@@ -96,8 +105,63 @@ function HostStackView({ animation }: { animation: HostStackAnimation }) {
 
   const settle = useCallback(() => setShown((current) => ({ ...current, transition: null })), [])
   const { transition } = shown
-  const topKey = routes.at(-1)?.key
+  const topRoute = routes.at(-1)
+  const topKey = topRoute?.key
+  const topName = topRoute?.name ?? ''
   const underKey = transition?.kind === 'push' ? transition.underKey : null
+  const prevTopKeyRef = useRef<string | undefined>(topKey)
+
+  // Synchronously transfer focus before paint on the exact commit a pushed screen unmounts and reveals the route beneath.
+  useLayoutEffect(() => {
+    const prevKey = prevTopKeyRef.current
+    prevTopKeyRef.current = topKey
+    if (!prevKey || !topKey || prevKey === topKey || typeof document === 'undefined') {
+      return undefined
+    }
+    const routeFocusCleanup = topName.includes('session')
+      ? restoreWebRouteFocusNow('session')
+      : topName.includes('index')
+        ? restoreWebRouteFocusNow('host')
+        : undefined
+    const screenEl = nodes.current.get(topKey)
+    const active = document.activeElement
+    const focusOutsideTopScreen =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      !active.isConnected ||
+      (active instanceof HTMLElement && active.getClientRects().length === 0) ||
+      (screenEl != null && !screenEl.contains(active))
+    if (
+      focusOutsideTopScreen &&
+      !document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]')
+    ) {
+      const prioritySelectors = [
+        '[data-testid="back-to-session"]',
+        '[aria-label^="Back"]',
+        '[data-testid="session-tabs-toggle-button"]',
+        'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [role="button"]:not([aria-disabled="true"]), [role="tab"]:not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"])'
+      ]
+      let fallback: HTMLElement | null = null
+      if (screenEl) {
+        for (const selector of prioritySelectors) {
+          fallback =
+            Array.from(screenEl.querySelectorAll<HTMLElement>(selector)).find(
+              (el) =>
+                el.isConnected &&
+                el.getClientRects().length > 0 &&
+                el.getAttribute('aria-hidden') !== 'true' &&
+                !el.closest('[aria-hidden="true"], [inert]')
+            ) ?? null
+          if (fallback) {
+            break
+          }
+        }
+      }
+      fallback?.focus()
+    }
+    return routeFocusCleanup
+  }, [topKey, topName])
   // Keep one keyed sibling list so moving the leaving screen to the end preserves its mount.
   const slots = transition?.kind === 'pop' ? [...routes, transition.leaving] : routes
   // A Back before the gate releases still slides the leaving screen off, so the motion settles and taps come back.

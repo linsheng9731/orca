@@ -1,5 +1,13 @@
-import { Children, Fragment, isValidElement, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Children, Fragment, isValidElement, useEffect, useRef, type ReactNode } from 'react'
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle
+} from 'react-native'
 import { ChevronDown } from 'lucide-react-native'
 import { DisclosureChevron } from './DisclosureChevron'
 import { MiddleClippedText } from './MiddleClippedText'
@@ -89,6 +97,13 @@ export function SectionHeader({
 }: SectionHeaderProps) {
   const colors = useMobileColors()
   const sectionHeaderStyles = useThemedStyles(sectionHeaderStylesSheet)
+  const toggleDomRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !toggleDomRef.current || onToggle === undefined) {
+      return
+    }
+    toggleDomRef.current.setAttribute('aria-expanded', expanded === true ? 'true' : 'false')
+  }, [expanded, onToggle])
   const label = (
     <>
       {icon}
@@ -128,6 +143,17 @@ export function SectionHeader({
   return (
     <View style={[sectionHeaderStyles.header, sectionHeaderStyles.toggleRow]}>
       <Pressable
+        ref={
+          Platform.OS === 'web'
+            ? (node) => {
+                const el = node as unknown as HTMLElement | null
+                toggleDomRef.current = el
+                if (el && typeof el.setAttribute === 'function') {
+                  el.setAttribute('aria-expanded', expanded === true ? 'true' : 'false')
+                }
+              }
+            : undefined
+        }
         onPress={onToggle}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? title}
@@ -142,7 +168,24 @@ export function SectionHeader({
       </Pressable>
       {action ? <View style={band}>{action}</View> : null}
       <Pressable
-        onPress={onToggle}
+        ref={
+          Platform.OS === 'web'
+            ? (node) => {
+                const el = node as unknown as HTMLElement | null
+                if (el && typeof el.setAttribute === 'function') {
+                  el.removeAttribute('tabindex')
+                  el.setAttribute('aria-hidden', 'true')
+                }
+              }
+            : undefined
+        }
+        focusable={false}
+        onPress={() => {
+          onToggle()
+          if (Platform.OS === 'web') {
+            toggleDomRef.current?.focus()
+          }
+        }}
         accessible={false}
         importantForAccessibility="no-hide-descendants"
         style={({ pressed }) => [...band, pressed && sectionHeaderStyles.pressed]}

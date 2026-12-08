@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
 import { useRouteHandoff } from '../navigation/route-handoff'
@@ -94,7 +95,9 @@ export function useMobileSessionFoundation() {
     canDockSessionPanel({
       isWideLayout,
       availableWidth: sessionContentRowWidth,
-      dockWidth: HOST_DOCK_MIN_WIDTH
+      dockWidth: HOST_DOCK_MIN_WIDTH,
+      // On desktop web require >=480px for the main session pane so 1024px viewports open dedicated panel routes instead of squeezing the terminal.
+      minMainWidth: Platform.OS === 'web' ? 480 : undefined
     })
   // Clear dock selection when rotation makes it too narrow so it cannot survive into push/overlay layout.
   if (!canDockPanel && activePanel !== null) {

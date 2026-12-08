@@ -1,7 +1,8 @@
-import { ActivityIndicator, View } from 'react-native'
+import { ActivityIndicator, Platform, View } from 'react-native'
 import type { AccountsSnapshot } from './accounts-snapshot'
 import { MobileAgentIcon } from '../components/icons/MobileAgentIcon'
 import { ListGroup, ListRow, SectionHeader } from '../components/list/ListGroup'
+import { WebRadioGroup } from '../components/list/WebRadioGroup'
 import { TUI_AGENT_DISPLAY_NAMES } from '../../../src/shared/agent-launch/catalog/tui-agent-display-names'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
@@ -46,31 +47,53 @@ export function ManagedDataAccountSection({
         undefined
     }))
   ]
+  const providerLabel = TUI_AGENT_DISPLAY_NAMES[provider]
+  const list = (
+    <ListGroup>
+      {rows.map((row) => {
+        const selected = state.activeAccountId === row.id
+        return (
+          <ListRow
+            key={row.id ?? 'default'}
+            title={row.title}
+            subtitle={row.subtitle}
+            accessory={
+              busyAccountId === managedDataBusyId(provider, row.id) ? (
+                <ActivityIndicator size="small" color={colors.textSecondary} />
+              ) : undefined
+            }
+            selected={selected}
+            onPress={
+              switchBlocked
+                ? undefined
+                : selected
+                  ? Platform.OS === 'web'
+                    ? () => {}
+                    : undefined
+                  : () => onSelect(provider, row.id)
+            }
+          />
+        )
+      })}
+    </ListGroup>
+  )
   return (
     <View>
       <SectionHeader
-        title={TUI_AGENT_DISPLAY_NAMES[provider]}
+        title={providerLabel}
         icon={<MobileAgentIcon agentId={provider} size={14} />}
       />
-      <ListGroup>
-        {rows.map((row) => {
-          const selected = state.activeAccountId === row.id
-          return (
-            <ListRow
-              key={row.id ?? 'default'}
-              title={row.title}
-              subtitle={row.subtitle}
-              accessory={
-                busyAccountId === managedDataBusyId(provider, row.id) ? (
-                  <ActivityIndicator size="small" color={colors.textSecondary} />
-                ) : undefined
-              }
-              selected={selected}
-              onPress={switchBlocked || selected ? undefined : () => onSelect(provider, row.id)}
-            />
-          )
-        })}
-      </ListGroup>
+      {Platform.OS === 'web' ? (
+        <WebRadioGroup
+          label={providerLabel}
+          dependencyKey={`${state.activeAccountId ?? 'default'}:${rows.length}:${switchBlocked ? 1 : 0}`}
+          selectOnFocus={false}
+        >
+          {list}
+        </WebRadioGroup>
+      ) : (
+        list
+      )}
     </View>
   )
 }

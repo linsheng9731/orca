@@ -179,10 +179,11 @@ function choicePage<Id extends string>(
   return {
     kind: 'page',
     value: ({ controller }, t) => choiceLabel(choices(t), selected(controller)),
-    Page: function ChoicePage({ controller }) {
+    Page: function ChoicePage({ controller, label }) {
       const t = useMobileTranslation()
       return (
         <ChoiceRows
+          label={label}
           choices={choices(t)}
           selected={selected(controller)}
           onSelect={onSelect(controller)}
@@ -253,6 +254,10 @@ function propertiesPage(
                 )}
               />
               <MobileSegmentedControl
+                accessibilityLabel={t(
+                  'hostScreen.workspaceOptionControls.agentActivityLayout',
+                  'Agent activity layout'
+                )}
                 segments={activityLayoutChoices(t).map(({ id, label }) => ({
                   value: id,
                   label

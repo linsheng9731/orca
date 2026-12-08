@@ -13,7 +13,8 @@ import {
   MobileNativeChatDisclosureContext,
   useMobileNativeChatDisclosures
 } from './transcript/viewport/mobile-native-chat-disclosure-store'
-import { type NativeScrollEvent, type NativeSyntheticEvent, View } from 'react-native'
+import { type NativeScrollEvent, type NativeSyntheticEvent, Platform, View } from 'react-native'
+import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { MobileNativeChatSendErrorBanner } from './status/MobileNativeChatSendErrorBanner'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -309,9 +310,23 @@ export function MobileNativeChatView({
   )
   const emptyStateView = emptyState ? <MobileNativeChatEmptyStateView copy={emptyState} /> : null
 
+  const { isWideLayout } = useResponsiveLayout()
+  const isDesktopWide = Platform.OS === 'web' && isWideLayout
+  const desktopColumnStyle = useMemo(
+    () =>
+      isDesktopWide
+        ? { maxWidth: 860, width: '100%' as const, alignSelf: 'center' as const }
+        : undefined,
+    [isDesktopWide]
+  )
+  const listContentStyle = useMemo(
+    () => (desktopColumnStyle ? [styles.listContent, desktopColumnStyle] : styles.listContent),
+    [desktopColumnStyle, styles.listContent]
+  )
+
   // The queue sits above a shown prompt card in a closed box, rather than tucking into the composer.
   const lowerContent = (
-    <>
+    <View style={desktopColumnStyle}>
       <MobileNativeChatPromptStrip prompt={collapsed ?? workerApproval.strip} />
       <MobileNativeChatInputLockStatus
         lockReason={offlineQueue.lockReason}
@@ -356,7 +371,7 @@ export function MobileNativeChatView({
           stop={canStop ? { onStop, held: turnIndicator?.stopRequestInFlight === true } : null}
         />
       </View>
-    </>
+    </View>
   )
 
   if (readFailedFinally && emptyStateView) {
@@ -374,7 +389,12 @@ export function MobileNativeChatView({
         ) : firstScreen ? (
           <MobileBotFirstScreen firstScreen={firstScreen} />
         ) : (
-          <GestureHandlerRootView style={styles.listWrap}>
+          <GestureHandlerRootView
+            style={styles.listWrap}
+            {...(Platform.OS === 'web'
+              ? ({ dataSet: { orcaSelectable: 'true' } } as object)
+              : undefined)}
+          >
             <MobileNativeChatDisclosureContext.Provider value={disclosures}>
               <MobileBotCardSendContext.Provider value={sendFromCard}>
                 <MobileMarkdownBotCardContext.Provider value={drawReplyCard}>
@@ -398,7 +418,7 @@ export function MobileNativeChatView({
                         rows={turns.listMessages}
                         runs={turns.presentation.workRuns.heads}
                         roots={disclosures.roots}
-                        contentContainerStyle={styles.listContent}
+                        contentContainerStyle={listContentStyle}
                         {...{ itemJump, pinchGesture }}
                         promptCardState={asksNow ? 'shown' : collapsed ? 'folded' : null}
                       />

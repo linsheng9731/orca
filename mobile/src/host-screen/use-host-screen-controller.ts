@@ -2,6 +2,7 @@ import { useMemo, useReducer, useState } from 'react'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useLocalSearchParams, usePathname } from 'expo-router'
 import { useRouteHandoff } from '../navigation/route-handoff'
+import { hostIdFromPathname } from '../navigation/route-param-reader'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
 import { visibleHostRouteNotice } from '../host-route-notice'
@@ -51,13 +52,13 @@ export function useHostScreenController({
 }: HostScreenProps = {}) {
   const t = useMobileTranslation()
   const params = useLocalSearchParams<{ hostId: string; notice?: string }>()
-  const hostId = hostIdProp ?? params.hostId
+  const pathname = usePathname()
+  const hostId = hostIdProp ?? (params.hostId || hostIdFromPathname(pathname) || '')
   const [dismissedNotice, setDismissedNotice] = useState<string | null>(null)
   const noticeParam = params.notice?.trim()
   const routeNotice = visibleHostRouteNotice(embedded, noticeParam, dismissedNotice)
   // Use route handoff so the shell opens routes absent from the page instead of pushing them into this document.
   const router = useRouteHandoff()
-  const pathname = usePathname()
   const insets = useSafeAreaInsets()
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { client, state: connState } = useHostClient(hostId)
@@ -70,7 +71,7 @@ export function useHostScreenController({
     useHostProtocolGates()
   const storedHost = peekStoredHost(hostId)
   const state = useHostScreenState(hostId, storedHost)
-  const settings = useHostViewSettings({ client, connState, state })
+  const settings = useHostViewSettings({ hostId, client, connState, state })
   const connectionVerdict = classifyConnection(
     {
       state: connState,

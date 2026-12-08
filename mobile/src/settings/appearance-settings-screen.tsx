@@ -41,7 +41,13 @@ export default function AppearanceSettingsScreen() {
   return (
     <SettingsScreen
       title={t('settings.appearance.title', 'Appearance')}
-      onBack={() => router.back()}
+      onBack={() => {
+        if (router.canGoBack()) {
+          router.back()
+        } else {
+          router.replace('/settings')
+        }
+      }}
     >
       <SettingsSection
         first

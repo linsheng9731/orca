@@ -1,6 +1,6 @@
 import { Settings } from 'lucide-react-native'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import { Animated as ScrollAnimated, RefreshControl } from 'react-native'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Animated as ScrollAnimated, Platform, RefreshControl, View } from 'react-native'
 import Animated, {
   FadeIn,
   ReduceMotion,
@@ -13,14 +13,17 @@ import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
-import type { AgentListRowHandlers } from '../../agents/MobileAgentListRows'
+import { hostAgents } from '../../agents/agent-list-rows'
+import { MobileAgentListRows, type AgentListRowHandlers } from '../../agents/MobileAgentListRows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
+import { homeListStylesSheet } from '../home-list-styles'
 import { MobileHomeAppUpdateCard } from '../MobileHomeAppUpdateCard'
 import { MobileHomeEmptyState } from '../MobileHomeEmptyState'
 import { MobileHomeHostList } from '../MobileHomeHostList'
 import { MobileHomeAppMoveBanner } from '../MobileHomeAppMoveBanner'
 import { MobileHomeActiveAgents } from '../MobileHomeActiveAgents'
 import { MobileHomeBots } from '../MobileHomeBots'
+import { MobileHomeSectionHeading } from '../MobileHomeSectionHeading'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import { MobileHomeTasksSection } from '../MobileHomeTasksSection'
 import type { MobileHomeData } from '../use-mobile-home-data'
@@ -50,25 +53,37 @@ export function MobileHomeFeedTab(props: {
   active: boolean
 }) {
   const colors = useMobileColors()
+  const homeListStyles = useThemedStyles(homeListStylesSheet)
   const t = useMobileTranslation()
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { data } = props
   const [refreshing, setRefreshing] = useState(false)
   const animate = useFeedMotion(props.active)
+  const recentAgents = useMemo(() => {
+    if (Platform.OS !== 'web') {
+      return []
+    }
+    return data.sortedHosts
+      .flatMap((host) => hostAgents(data.agentList, host.id).roots)
+      .slice(0, 3)
+  }, [data.agentList, data.sortedHosts])
   // Pull to refresh needs the fold settled after the scroll, not snapped.
   const tabTitle = useMobileHomeTabTitle({ refreshable: true })
   const title = t('home.tabs.feed', 'Feed')
-  // Settings lives here only, so it shows on every Feed state, pairing and loading included.
+  // Settings lives here on mobile; on desktop web the persistent side rail already provides Settings.
+  const showHeaderSettings = !(Platform.OS === 'web' && isWideLayout)
   const header = (
     <MobileHomeTabHeader
       title={title}
       tabTitle={tabTitle}
       trailing={
-        <NavBarButton
-          icon={Settings}
-          accessibilityLabel={t('common.settings', 'Settings')}
-          onPress={props.onOpenSettings}
-        />
+        showHeaderSettings ? (
+          <NavBarButton
+            icon={Settings}
+            accessibilityLabel={t('common.settings', 'Settings')}
+            onPress={props.onOpenSettings}
+          />
+        ) : undefined
       }
     />
   )
@@ -103,6 +118,7 @@ export function MobileHomeFeedTab(props: {
   }
   const hasBots = data.bots.rows.length > 0
   const hasActiveAgents = data.activeAgents.length > 0 || data.activeRowsExpected > 0
+  const hasRecentAgents = !hasActiveAgents && recentAgents.length > 0
   return (
     <>
       {header}
@@ -147,11 +163,32 @@ export function MobileHomeFeedTab(props: {
                 onSeeAll={props.onSeeAllAgents}
               />
             </FeedSection>
+          ) : hasRecentAgents ? (
+            <FeedSection>
+              <MobileHomeSectionHeading
+                title={t('home.feed.recentAgents', 'Recent agents')}
+                count={recentAgents.length}
+                aside={t('home.activeAgents.seeAll', 'See all agents')}
+                onAsidePress={props.onSeeAllAgents}
+                first={!hasBots}
+              />
+              <View style={homeListStyles.group}>
+                <MobileAgentListRows
+                  rows={recentAgents}
+                  footer="workspace"
+                  nameDesktop={data.sortedHosts.length > 1}
+                  hosts={data.sortedHosts}
+                  now={data.agentList.now}
+                  handlers={props.agentHandlers}
+                  staleStateEmpty
+                />
+              </View>
+            </FeedSection>
           ) : null}
           <FeedSection>
             <MobileHomeHostList
               autoConnectHostIds={data.autoConnectHostIds}
-              first={!hasBots && !hasActiveAgents}
+              first={!hasBots && !hasActiveAgents && !hasRecentAgents}
               hostAttempts={data.hostAttempts}
               hostLastConnected={data.hostLastConnected}
               hostConnections={data.hostConnections}

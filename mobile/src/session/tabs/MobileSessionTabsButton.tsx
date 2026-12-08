@@ -30,12 +30,16 @@ export function MobileSessionTabsButton({
   tabs,
   activeTabId,
   active,
+  expanded,
+  controlsId,
   onPress
 }: {
   tabs: readonly MobileSessionTabSummary[]
   activeTabId: string | null
   /** The docked sidebar is showing. */
   active: boolean
+  expanded?: boolean
+  controlsId?: string
   onPress: () => void
 }) {
   const colors = useMobileColors()
@@ -52,8 +56,11 @@ export function MobileSessionTabsButton({
   return (
     <CountContext.Provider value={count}>
       <NavBarButton
+        testID="session-tabs-toggle-button"
         icon={TabCountGlyph}
         active={active}
+        ariaExpanded={expanded}
+        ariaControls={controlsId}
         accessibilityLabel={needYou > 0 ? `${countLabel}, ${needYouLabel}` : countLabel}
         badge={{ count: needYou, color: colors.agentQuestion }}
         onPress={onPress}

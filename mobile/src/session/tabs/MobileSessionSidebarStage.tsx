@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import {
   Platform,
   Pressable,
@@ -91,28 +91,367 @@ export function MobileSessionSidebarStage({
 
   const aside = open && !docked
   const inertRef = useRef<HostInstance>(null)
-  useEffect(() => {
+  const stageDomRef = useRef<HTMLElement | null>(null)
+  const panelDomRef = useRef<HTMLElement | null>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const wasAsideRef = useRef(false)
+  const closeSidebarRef = useRef(sidebar.close)
+  closeSidebarRef.current = sidebar.close
+  const useIsomorphicLayoutEffect = Platform.OS === 'web' ? useLayoutEffect : useEffect
+
+  useIsomorphicLayoutEffect(() => {
     const node: unknown = inertRef.current
+    const FOCUSABLE_SELECTOR =
+      'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [role="button"]:not([aria-disabled="true"]), [role="tab"]:not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"])'
+    const getFocusables = (panelEl: HTMLElement): HTMLElement[] =>
+      Array.from(panelEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) =>
+          el.isConnected &&
+          el.getClientRects().length > 0 &&
+          el.getAttribute('aria-hidden') !== 'true' &&
+          !el.closest('[aria-hidden="true"], [inert]')
+      )
+    const activatePanelDialog = () => {
+      const panelEl = panelDomRef.current
+      if (!panelEl) {
+        return
+      }
+      panelEl.inert = false
+      panelEl.removeAttribute('aria-hidden')
+      panelEl.setAttribute('role', 'dialog')
+      panelEl.setAttribute('aria-modal', 'true')
+      panelEl.setAttribute('aria-label', t('session.sidebar.tabsTitle', 'Session tabs'))
+      panelEl.setAttribute('tabindex', '-1')
+      const active = document.activeElement
+      if (!(active instanceof HTMLElement && panelEl.contains(active))) {
+        const first = getFocusables(panelEl)[0]
+        if (first) {
+          first.focus()
+        } else {
+          panelEl.focus()
+        }
+      }
+    }
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      if (aside && !wasAsideRef.current) {
+        const active = document.activeElement
+        if (
+          active instanceof HTMLElement &&
+          active !== document.body &&
+          active !== document.documentElement
+        ) {
+          previousFocusRef.current = active
+        }
+      }
+      if (aside) {
+        // Move focus into the dialog synchronously BEFORE inerting the card and outside siblings so no frame observes focus in an inert subtree.
+        activatePanelDialog()
+      }
+    }
     if (typeof HTMLElement !== 'undefined' && node instanceof HTMLElement) {
       node.inert = aside
     }
-  }, [aside])
+    const closingAside = !aside && wasAsideRef.current
+    wasAsideRef.current = aside
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return undefined
+    }
+    if (closingAside) {
+      // Clear dialog semantics and inert the exiting panel synchronously so rapid modal closes never restore focus into an unmounting sidebar.
+      const toRestore = previousFocusRef.current
+      previousFocusRef.current = null
+      const exitingPanel = panelDomRef.current
+      if (exitingPanel) {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && exitingPanel.contains(active)) {
+          // Move focus out synchronously before marking exitingPanel inert so no animation frame observes focus inside an inert subtree.
+          const openSheet = Array.from(
+            document.querySelectorAll<HTMLElement>('[data-testid="bottom-drawer-sheet"]')
+          ).find((el) => !el.closest('[aria-hidden="true"], [inert]') && el.getClientRects().length > 0)
+          if (openSheet) {
+            const sheetTarget =
+              Array.from(
+                openSheet.querySelectorAll<HTMLElement>(
+                  'button:not([disabled]):not([tabindex="-1"]), [role="button"]:not([aria-disabled="true"]):not([tabindex="-1"]), [role="radio"]:not([aria-disabled="true"]):not([tabindex="-1"]), input:not([disabled])'
+                )
+              ).find((el) => el.getClientRects().length > 0) ?? openSheet
+            sheetTarget.focus()
+          } else {
+            const candidate =
+              toRestore &&
+              toRestore.isConnected &&
+              toRestore !== document.body &&
+              toRestore !== document.documentElement &&
+              !exitingPanel.contains(toRestore)
+                ? toRestore
+                : document.querySelector<HTMLElement>(
+                    '[data-testid="session-tabs-toggle-button"], [aria-controls="orca-session-tab-sidebar"]'
+                  )
+            if (candidate && candidate.getClientRects().length > 0) {
+              candidate.focus()
+            }
+          }
+        }
+        exitingPanel.inert = true
+        exitingPanel.setAttribute('aria-hidden', 'true')
+        exitingPanel.removeAttribute('role')
+        exitingPanel.removeAttribute('aria-modal')
+        exitingPanel.removeAttribute('aria-label')
+        exitingPanel.removeAttribute('tabindex')
+      }
+      let cancelled = false
+      const timers: ReturnType<typeof setTimeout>[] = []
+      const frames: number[] = []
+      const stop = () => {
+        cancelled = true
+        for (const f of frames) {
+          cancelAnimationFrame(f)
+        }
+        for (const id of timers) {
+          clearTimeout(id)
+        }
+        window.removeEventListener('pointerdown', stop, true)
+        window.removeEventListener('keydown', stop, true)
+      }
+      const tryRestore = (): boolean => {
+        if (cancelled) {
+          return true
+        }
+        if (document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"]')) {
+          return false
+        }
+        const candidate =
+          toRestore &&
+          toRestore.isConnected &&
+          toRestore !== document.body &&
+          toRestore !== document.documentElement
+            ? toRestore
+            : document.querySelector<HTMLElement>(
+                '[data-testid="session-tabs-toggle-button"], [aria-controls="orca-session-tab-sidebar"]'
+              )
+        if (
+          !candidate ||
+          candidate.getClientRects().length === 0 ||
+          candidate.closest('[aria-hidden="true"], [inert]')
+        ) {
+          return false
+        }
+        candidate.focus()
+        return document.activeElement === candidate
+      }
+      frames.push(
+        requestAnimationFrame(() => {
+          if (cancelled) {
+            return
+          }
+          window.addEventListener('pointerdown', stop, true)
+          window.addEventListener('keydown', stop, true)
+          frames.push(
+            requestAnimationFrame(() => {
+              if (tryRestore()) {
+                stop()
+                return
+              }
+              timers.push(
+                setTimeout(() => {
+                  if (tryRestore()) {
+                    stop()
+                  }
+                }, 120)
+              )
+              timers.push(
+                setTimeout(() => {
+                  tryRestore()
+                  stop()
+                }, 360)
+              )
+            })
+          )
+        })
+      )
+      return stop
+    }
+    if (!aside) {
+      return undefined
+    }
+    // Inert every sibling subtree outside this stage (including the Host sidebar) so clicks and AT cannot reach behind the modal.
+    const savedOutside: Array<{
+      el: HTMLElement
+      inert: boolean
+      ariaHidden: string | null
+    }> = []
+    let cursor: HTMLElement | null = stageDomRef.current
+    while (cursor && cursor !== document.body) {
+      const parent: HTMLElement | null = cursor.parentElement
+      if (parent) {
+        for (const sibling of Array.from(parent.children)) {
+          if (
+            sibling !== cursor &&
+            sibling instanceof HTMLElement &&
+            !sibling.hasAttribute('data-orca-session-tabs-backdrop')
+          ) {
+            savedOutside.push({
+              el: sibling,
+              inert: sibling.inert,
+              ariaHidden: sibling.getAttribute('aria-hidden')
+            })
+            sibling.inert = true
+            sibling.setAttribute('aria-hidden', 'true')
+          }
+        }
+      }
+      cursor = parent
+    }
+    // Fixed backdrop covering the viewport left of the modal panel (Host sidebar + peek strip) so pointer clicks dismiss instead of clicking through.
+    const backdrop = document.createElement('div')
+    backdrop.setAttribute('data-orca-session-tabs-backdrop', 'true')
+    backdrop.setAttribute('aria-hidden', 'true')
+    Object.assign(backdrop.style, {
+      position: 'fixed',
+      top: '0',
+      left: '0',
+      bottom: '0',
+      width: '0px',
+      background: 'rgba(0, 0, 0, 0.22)',
+      zIndex: '50'
+    })
+    const syncBackdropWidth = () => {
+      const stageEl = stageDomRef.current
+      const leftEdge = stageEl
+        ? stageEl.getBoundingClientRect().left + SIDEBAR_PEEK
+        : SIDEBAR_PEEK
+      backdrop.style.width = `${Math.max(0, Math.round(leftEdge))}px`
+    }
+    const onBackdropPointerDown = (event: PointerEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      closeSidebarRef.current()
+    }
+    backdrop.addEventListener('pointerdown', onBackdropPointerDown, true)
+    const rootEl = document.getElementById('root')
+    if (rootEl && rootEl.parentElement) {
+      rootEl.after(backdrop)
+    } else {
+      document.body.appendChild(backdrop)
+    }
+    syncBackdropWidth()
+    window.addEventListener('resize', syncBackdropWidth)
+
+    const frame = requestAnimationFrame(() => {
+      syncBackdropWidth()
+      activatePanelDialog()
+    })
+    const onKeyDown = (event: KeyboardEvent) => {
+      const panelEl = panelDomRef.current
+      if (!panelEl) {
+        return
+      }
+      // Yield to any higher-priority dialog/menu opened from inside the overlay sidebar.
+      const topOverlay = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"], [role="menu"]')
+      ).filter((el) => el !== panelEl && el.getClientRects().length > 0)
+      if (topOverlay.length > 0) {
+        return
+      }
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
+        event.preventDefault()
+        event.stopPropagation()
+        closeSidebarRef.current()
+        return
+      }
+      if (event.key !== 'Tab') {
+        return
+      }
+      const focusables = getFocusables(panelEl)
+      if (focusables.length === 0) {
+        event.preventDefault()
+        panelEl.focus()
+        return
+      }
+      const active = document.activeElement as HTMLElement | null
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      if (event.shiftKey) {
+        if (!active || !panelEl.contains(active) || active === first || active === panelEl) {
+          event.preventDefault()
+          last?.focus()
+        }
+      } else if (!active || !panelEl.contains(active) || active === last) {
+        event.preventDefault()
+        first?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('resize', syncBackdropWidth)
+      backdrop.removeEventListener('pointerdown', onBackdropPointerDown, true)
+      backdrop.remove()
+      for (const saved of savedOutside) {
+        saved.el.inert = saved.inert
+        if (saved.ariaHidden === null) {
+          saved.el.removeAttribute('aria-hidden')
+        } else {
+          saved.el.setAttribute('aria-hidden', saved.ariaHidden)
+        }
+      }
+    }
+  }, [aside, t])
   // Keyed, so Reduce Motion lifting the panel over the card moves it without remounting the session.
   const panelLayer = shown ? (
     <Animated.View
       key="panel"
+      ref={
+        Platform.OS === 'web'
+          ? (node: unknown) => {
+              const el = node as HTMLElement | null
+              panelDomRef.current = el
+              if (el && typeof el.setAttribute === 'function') {
+                if (aside) {
+                  el.inert = false
+                  el.removeAttribute('aria-hidden')
+                  el.setAttribute('role', 'dialog')
+                  el.setAttribute('aria-modal', 'true')
+                  el.setAttribute('aria-label', t('session.sidebar.tabsTitle', 'Session tabs'))
+                  el.setAttribute('tabindex', '-1')
+                } else {
+                  if (docked) {
+                    el.inert = false
+                    el.removeAttribute('aria-hidden')
+                  } else {
+                    el.inert = true
+                    el.setAttribute('aria-hidden', 'true')
+                  }
+                  el.removeAttribute('role')
+                  el.removeAttribute('aria-modal')
+                  el.removeAttribute('aria-label')
+                  el.removeAttribute('tabindex')
+                }
+              }
+            }
+          : undefined
+      }
+      nativeID="orca-session-tab-sidebar"
       style={[
         docked ? styles.docked : [styles.panel, reduced && styles.panelOver],
         !docked && panelStyle
       ]}
-      accessibilityViewIsModal={!docked}
-      aria-modal={!docked}
+      accessibilityViewIsModal={aside}
+      aria-modal={aside ? true : undefined}
     >
       {panel}
     </Animated.View>
   ) : null
   return (
     <View
+      ref={
+        Platform.OS === 'web'
+          ? (node: unknown) => {
+              stageDomRef.current = node as HTMLElement | null
+            }
+          : undefined
+      }
       style={[styles.stage, docked && styles.stageDocked]}
       onLayout={(event) => sidebar.onStageLayout(event.nativeEvent.layout.width)}
     >
@@ -139,7 +478,7 @@ export function MobileSessionSidebarStage({
           {panelLayer}
         </>
       ) : null}
-      {aside ? (
+      {aside && Platform.OS !== 'web' ? (
         // The strip of card still showing: a tap or a drag brings the session back.
         <GestureDetector gesture={sidebar.cardDrag} touchAction="pan-y">
           <Pressable

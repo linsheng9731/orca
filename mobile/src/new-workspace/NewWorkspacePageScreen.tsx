@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useLocalSearchParams } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { NewWorktreeModalController } from './creation/modal/NewWorktreeModalController'
 import { hostNewWorktreeSessionRoute } from '../host-new-worktree-session-route'
 import { useHostLabelById } from './use-host-label-by-id'
@@ -12,10 +12,11 @@ import { useHostClient } from '../transport/connection/host-client-hooks'
 import { useHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
 
 // Use a transparent drawer page; close returns to its opener and creation replaces it with the new workspace session.
-export function NewWorkspacePageScreen() {
+export function NewWorkspacePageScreen({ hostIdOverride }: { hostIdOverride?: string } = {}) {
   const params = useLocalSearchParams<{ hostId?: string | string[] }>()
-  const hostId = firstParam(params.hostId)
+  const hostId = hostIdOverride ?? firstParam(params.hostId)
   const router = useRouteHandoff()
+  const expoRouter = useRouter()
   const { client, state: connState } = useHostClient(hostId)
   const { hostCapabilities } = useHostProtocolGates()
   const connected = connState === 'connected'
@@ -41,7 +42,13 @@ export function NewWorkspacePageScreen() {
           )
         )
       }
-      onClose={() => router.back()}
+      onClose={() => {
+        if (expoRouter.canGoBack()) {
+          router.back()
+        } else {
+          expoRouter.replace('/')
+        }
+      }}
     />
   )
 }

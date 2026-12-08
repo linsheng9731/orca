@@ -31,6 +31,10 @@ import {
   SettingsScreen,
   SettingsSection
 } from '../src/settings/settings-screen-frame'
+import {
+  rememberWebRouteReturnFocus,
+  useRestoreWebRouteFocus
+} from '../src/navigation/web-route-focus'
 
 type RestoreValue = 'indefinite' | '60s' | '5m' | '30m'
 
@@ -127,6 +131,7 @@ export default function TerminalSettingsScreen() {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const router = useRouter()
+  useRestoreWebRouteFocus('terminal-settings')
   const [hosts, setHosts] = useState<HostProfile[]>(() => peekHosts() ?? [])
   useEffect(() => {
     void loadHosts().then(setHosts)
@@ -227,16 +232,30 @@ export default function TerminalSettingsScreen() {
       <SettingsSection first>
         <ListRow
           key="font"
+          testID="terminal-settings-font-row"
           title={t('app.terminalSettings.fontAndSize', 'Font and size')}
           value={fontValue}
           navigates
-          onPress={() => router.push('/terminal-font-settings')}
+          onPress={() => {
+            rememberWebRouteReturnFocus(
+              'terminal-settings',
+              '[data-testid="terminal-settings-font-row"]'
+            )
+            router.push('/terminal-font-settings')
+          }}
         />
         <ListRow
           key="keys"
+          testID="terminal-settings-keys-row"
           title={t('app.terminalSettings.keyRow', 'Key row')}
           navigates
-          onPress={() => router.push('/terminal-keys')}
+          onPress={() => {
+            rememberWebRouteReturnFocus(
+              'terminal-settings',
+              '[data-testid="terminal-settings-keys-row"]'
+            )
+            router.push('/terminal-keys')
+          }}
         />
       </SettingsSection>
 

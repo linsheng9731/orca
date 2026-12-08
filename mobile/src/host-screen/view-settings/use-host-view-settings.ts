@@ -1,4 +1,5 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
+import { Platform } from 'react-native'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import { getMobileWorkspaceLineageGroupKey } from '../../worktree/agent-lineage/mobile-workspace-lineage'
@@ -38,16 +39,56 @@ import type {
 
 const REFUSED_NOTE = 'The desktop did not take that change.'
 const NOTHING_PENDING: PendingViewStatus = { pending: [], stale: false }
+const WEB_CARD_LAYOUT_FALLBACK_KEY = 'orca:web:cardLayoutFallback:v1'
+
+function readStoredWebCardLayoutFallback(hostId: string | undefined): boolean | null {
+  if (Platform.OS !== 'web' || !hostId || typeof localStorage === 'undefined') {
+    return null
+  }
+  try {
+    const raw = localStorage.getItem(WEB_CARD_LAYOUT_FALLBACK_KEY)
+    if (!raw) {
+      return null
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return typeof parsed[hostId] === 'boolean' ? parsed[hostId] : null
+  } catch {
+    return null
+  }
+}
+
+function writeStoredWebCardLayoutFallback(hostId: string | undefined, value: boolean | null): void {
+  if (Platform.OS !== 'web' || !hostId || typeof localStorage === 'undefined') {
+    return
+  }
+  try {
+    const raw = localStorage.getItem(WEB_CARD_LAYOUT_FALLBACK_KEY)
+    const parsed: Record<string, boolean> = raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
+    if (value === null) {
+      delete parsed[hostId]
+    } else {
+      parsed[hostId] = value
+    }
+    localStorage.setItem(WEB_CARD_LAYOUT_FALLBACK_KEY, JSON.stringify(parsed))
+  } catch {
+    // Ignore restricted browser storage environments.
+  }
+}
 
 export function useHostViewSettings(args: {
+  hostId?: string
   client: RpcClient | null
   connState: ConnectionState
   state: HostScreenState
 }) {
-  const { client, connState, state } = args
+  const { hostId, client, connState, state } = args
   const { clientRef, setActionError, setShowPinnedInGroups, setView, viewRef, rememberView } = state
 
   const localEditsRef = useRef(0)
+  const localCardLayoutFallbackRef = useRef<{
+    client: RpcClient
+    compactWorktreeCards: boolean
+  } | null>(null)
   const pendingViewChanges = useSwitchedHostPendingViewChanges(client)
   const pendingChanges = pendingViewChanges?.controls ?? null
 
@@ -59,6 +100,13 @@ export function useHostViewSettings(args: {
     },
     [rememberView]
   )
+
+  useEffect(() => {
+    const persistedFallback = readStoredWebCardLayoutFallback(hostId)
+    if (persistedFallback !== null && viewRef.current.compactWorktreeCards !== persistedFallback) {
+      applyViewState({ ...viewRef.current, compactWorktreeCards: persistedFallback })
+    }
+  }, [applyViewState, hostId, viewRef])
 
   const syncViewSettingsFromDesktop = useCallback(
     async (options: { resend?: boolean } = {}) => {
@@ -104,7 +152,18 @@ export function useHostViewSettings(args: {
           : viewRef.current
         if (hostSettings.accepted) {
           const { compactWorktreeCards, newCardStyle } = hostSettings.value
-          next = { ...next, compactWorktreeCards, newCardStyle }
+          const fallback = localCardLayoutFallbackRef.current
+          const storedFallback = readStoredWebCardLayoutFallback(hostId)
+          next = {
+            ...next,
+            compactWorktreeCards:
+              fallback && fallback.client === requestClient
+                ? fallback.compactWorktreeCards
+                : storedFallback !== null
+                  ? storedFallback
+                  : compactWorktreeCards,
+            newCardStyle
+          }
         }
         if (next !== viewRef.current) {
           applyViewState(next)
@@ -113,7 +172,7 @@ export function useHostViewSettings(args: {
         // Transient transport failure; retry on the next focus/connect.
       }
     },
-    [client, connState, applyViewState, pendingChanges]
+    [hostId, client, connState, applyViewState, pendingChanges]
   )
   // A refusal undoes the change by re-reading what the desktop holds.
   const refused = useCallback(() => {
@@ -222,8 +281,26 @@ export function useHostViewSettings(args: {
       void (async () => {
         try {
           const reply = await hostCardLayoutWrite.request(client, updates.settings)
-          if (!hostCardLayoutWrite.interpret(reply).accepted || clientRef.current !== client) {
+          if (clientRef.current !== client) {
             return
+          }
+          if (!hostCardLayoutWrite.interpret(reply).accepted) {
+            const errorCode =
+              reply && typeof reply === 'object' && 'error' in reply
+                ? (reply as { error?: { code?: string } }).error?.code
+                : undefined
+            // Older or minimal hosts without settings.update still persist card layout locally and via ui.set.
+            if (errorCode !== 'method_not_found' && errorCode !== 'unknown_method') {
+              return
+            }
+            localCardLayoutFallbackRef.current = {
+              client,
+              compactWorktreeCards: updates.settings.compactWorktreeCards
+            }
+            writeStoredWebCardLayoutFallback(hostId, updates.settings.compactWorktreeCards)
+          } else {
+            localCardLayoutFallbackRef.current = null
+            writeStoredWebCardLayoutFallback(hostId, null)
           }
         } catch {
           return
@@ -237,7 +314,7 @@ export function useHostViewSettings(args: {
         )
       })()
     },
-    [client, persistViewSettings]
+    [hostId, client, persistViewSettings]
   )
 
   const toggleCollapsed = useCallback(

@@ -35,6 +35,7 @@ import type { HostScreenController } from './use-host-screen-controller'
 import { HostSharedLinksSheet } from './host-shared-links-sheet'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../src/shared/execution-host/execution-host'
 import { MCP_SERVERS_RUNTIME_CAPABILITY } from '../../../src/shared/mcp-servers/mcp-servers'
+import { rememberWebRouteReturnFocus } from '../navigation/web-route-focus'
 import { useRouteCapability } from '../worktree/execution-hosts/use-route-capability'
 
 function isErrorVerdict(v: ConnectionVerdict): boolean {
@@ -157,6 +158,8 @@ export function HostScreenHeader({
   // Only on a host that serves MCP servers; a host that hasn't answered yet lists nothing.
   const mcpServers = useRouteCapability(MCP_SERVERS_RUNTIME_CAPABILITY)
   const hostPath = `/h/${encodeURIComponent(hostId)}`
+  const rememberMoreTrigger = () =>
+    rememberWebRouteReturnFocus('host', '[data-testid="host-more-actions-button"]')
 
   const navigationGroup: ActionSheetAction[] = [
     {
@@ -165,7 +168,10 @@ export function HostScreenHeader({
       icon: List,
       disabled: disconnected,
       closeBeforePress: true,
-      onPress: () => actions.navigateFromHostList(`${hostPath}/tasks`)
+      onPress: () => {
+        rememberMoreTrigger()
+        actions.navigateFromHostList(`${hostPath}/tasks`)
+      }
     },
     {
       id: 'automations',
@@ -173,7 +179,10 @@ export function HostScreenHeader({
       icon: CalendarClock,
       disabled: disconnected,
       closeBeforePress: true,
-      onPress: () => actions.navigateFromHostList(`${hostPath}/automations`)
+      onPress: () => {
+        rememberMoreTrigger()
+        actions.navigateFromHostList(`${hostPath}/automations`)
+      }
     },
     {
       id: 'accounts',
@@ -181,7 +190,10 @@ export function HostScreenHeader({
       icon: UserCircle,
       disabled: disconnected,
       closeBeforePress: true,
-      onPress: () => actions.navigateFromHostList(`${hostPath}/accounts`)
+      onPress: () => {
+        rememberMoreTrigger()
+        actions.navigateFromHostList(`${hostPath}/accounts`)
+      }
     },
     ...(mcpServers
       ? [
@@ -191,7 +203,10 @@ export function HostScreenHeader({
             icon: Server,
             disabled: disconnected,
             closeBeforePress: true,
-            onPress: () => actions.navigateFromHostList(`${hostPath}/mcp`)
+            onPress: () => {
+              rememberMoreTrigger()
+              actions.navigateFromHostList(`${hostPath}/mcp`)
+            }
           }
         ]
       : []),
@@ -222,8 +237,14 @@ export function HostScreenHeader({
   ]
   // Unlike the screens above, these work on the saved host, so they stay offered while disconnected.
   const hostGroup: ActionSheetAction[] = [
-    hostEditAction(() => actions.navigateFromHostList(`${hostPath}/edit`), t),
-    hostDiagnosticsAction(() => router.push({ pathname: '/connection-log', params: { hostId } }), t)
+    hostEditAction(() => {
+      rememberMoreTrigger()
+      actions.navigateFromHostList(`${hostPath}/edit`)
+    }, t),
+    hostDiagnosticsAction(() => {
+      rememberMoreTrigger()
+      router.push({ pathname: '/connection-log', params: { hostId } })
+    }, t)
   ]
   return (
     <>
@@ -237,6 +258,7 @@ export function HostScreenHeader({
             />
             {embedded && onHideSidebar ? (
               <NavBarButton
+                testID="sidebar-hide-button"
                 icon={PanelLeftClose}
                 accessibilityLabel={t('hostScreen.hostScreenHeader.hideSidebar', 'Hide sidebar')}
                 onPress={onHideSidebar}
@@ -252,6 +274,7 @@ export function HostScreenHeader({
         trailing={
           <NavBarButton
             ref={moreRef}
+            testID="host-more-actions-button"
             icon={MoreHorizontal}
             accessibilityLabel={t('hostScreen.hostScreenHeader.moreActions', 'More actions')}
             onPress={() => setMenuOpen(true)}

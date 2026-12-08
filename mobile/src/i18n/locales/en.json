@@ -897,6 +897,9 @@
       "needsNewerOrca": "Automations need a newer version.",
       "loading": "Loading automations…"
     },
+    "feed": {
+      "recentAgents": "Recent agents"
+    },
     "tabs": {
       "automations": "Automations",
       "feed": "Feed",

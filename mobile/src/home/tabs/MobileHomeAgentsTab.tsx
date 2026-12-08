@@ -1,6 +1,12 @@
 import { CheckCheck, Ellipsis, SquareTerminal, Trash2, WifiOff } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Animated as ScrollAnimated, RefreshControl, View, type HostInstance } from 'react-native'
+import {
+  Animated as ScrollAnimated,
+  Platform,
+  RefreshControl,
+  View,
+  type HostInstance
+} from 'react-native'
 import {
   agentListRowsIn,
   buildAgentList,
@@ -50,6 +56,7 @@ export function MobileHomeAgentsTab(props: {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
+  const desktopTopToolbar = Platform.OS === 'web' && isWideLayout
   const { data } = props
   const hosts = data.sortedHosts
   const stored = useSerializedStoredState(
@@ -234,8 +241,9 @@ export function MobileHomeAgentsTab(props: {
       />
       <ScrollAnimated.ScrollView
         {...tabTitle.scrollProps}
+        showsVerticalScrollIndicator={Platform.OS === 'web'}
         contentContainerStyle={[
-          { paddingBottom: barHeight + spacing.sm },
+          { paddingBottom: desktopTopToolbar ? spacing.xl : barHeight + spacing.sm },
           isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
         ]}
         keyboardShouldPersistTaps="handled"
@@ -250,9 +258,21 @@ export function MobileHomeAgentsTab(props: {
         }
       >
         <MobileHomeTabTitle title={title} tabTitle={tabTitle} computer={shownComputer} />
+        {props.active && desktopTopToolbar ? (
+          <MobileHomeAgentsBottomBar
+            inline
+            query={query}
+            onQueryChange={setQuery}
+            onCoveredHeightChange={onBarHeight}
+            onNewWorkspace={props.onNewWorkspace}
+            hosts={hosts}
+            view={view}
+            onViewChange={setView}
+          />
+        ) : null}
         <View style={styles.content}>{body}</View>
       </ScrollAnimated.ScrollView>
-      {props.active ? (
+      {props.active && !desktopTopToolbar ? (
         <MobileHomeAgentsBottomBar
           query={query}
           onQueryChange={setQuery}

@@ -5,7 +5,10 @@ import { handleMsg } from './host-bridge/host-message-router'
 import { reportEngineError, startHostNotify, stopHostNotify } from './host-bridge/host-notify'
 import { startMessageBridge, stopMessageBridge } from './host-bridge/message-bridge'
 import { stopNormalBufferSmoothScroll } from './viewport/normal-buffer-smooth-scroll'
-import { startSelectionMenuButtons } from './selection/selection-menu-buttons'
+import {
+  startSelectionMenuButtons,
+  stopSelectionMenuButtons
+} from './selection/selection-menu-buttons'
 import { stopSelectionOverlay } from './selection/selection-overlay'
 import { startSelectionStateAndEviction } from './selection/selection-state-and-eviction'
 import { startSurfaceSwap } from './engine/surface-swap'
@@ -66,6 +69,7 @@ function failDeferredStartup(scope: TerminalDocumentScope, error: unknown) {
 export function stopTerminalDocument(scope: TerminalDocumentScope) {
   stopMessageBridge(scope)
   stopSurfaceTouchGestures(scope)
+  stopSelectionMenuButtons(scope)
   stopTapDispatch(scope)
   stopSelectionOverlay(scope)
   stopNormalBufferSmoothScroll(scope)

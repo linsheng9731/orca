@@ -2611,6 +2611,9 @@
       "minutes": "{{minutes}} min",
       "prsCreated": "PRs créées"
     },
+    "feed": {
+      "recentAgents": "Agents récents"
+    },
     "tabs": {
       "automations": "Automatisations",
       "feed": "Activité",

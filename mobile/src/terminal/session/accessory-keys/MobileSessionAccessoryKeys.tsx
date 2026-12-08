@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  Platform,
   View,
   Text,
   ScrollView,
@@ -8,7 +9,7 @@ import {
   type HostInstance,
   type ScrollViewInstance
 } from 'react-native'
-import { ClipboardPaste, Ellipsis } from 'lucide-react-native'
+import { ChevronLeft, ChevronRight, ClipboardPaste, Ellipsis } from 'lucide-react-native'
 import { createTerminalLiveAccessoryInput } from '../../live-input/terminal-live-accessory-input'
 import { TERMINAL_ACCESSORY_REPEAT_DELAY_MS } from '../../key-input/terminal-accessory-repeat'
 import {
@@ -114,6 +115,107 @@ export function MobileSessionAccessoryKeys({
   const smartKeys = touch.shown
   const keyboardHold = useKeyboardHoldRelease(stopAccessoryRepeat, keyboardPresses, touch.disarm)
   const keepsKeyboard = useKeyboardPersistingTaps('always')
+  const [rowViewportWidth, setRowViewportWidth] = useState(0)
+  const [rowContentWidth, setRowContentWidth] = useState(0)
+  const [rowScrollX, setRowScrollX] = useState(0)
+  const rowWrapDomRef = useRef<HTMLElement | null>(null)
+  const leftNudgeDomRef = useRef<HTMLElement | null>(null)
+  const rightNudgeDomRef = useRef<HTMLElement | null>(null)
+  const pendingNudgeFocusRef = useRef<'left' | 'right' | null>(null)
+  const isWebRowOverflow =
+    Platform.OS === 'web' && rowViewportWidth > 0 && rowContentWidth > rowViewportWidth + 2
+  const canScrollRowLeft = isWebRowOverflow && rowScrollX > 2
+  const canScrollRowRight = isWebRowOverflow && rowScrollX + rowViewportWidth < rowContentWidth - 2
+  const useIsomorphicLayoutEffect = Platform.OS === 'web' ? useLayoutEffect : useEffect
+  useIsomorphicLayoutEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const targetSide = pendingNudgeFocusRef.current
+    if (!targetSide) {
+      return
+    }
+    pendingNudgeFocusRef.current = null
+    const opposite = targetSide === 'left' ? leftNudgeDomRef.current : rightNudgeDomRef.current
+    if (
+      opposite?.isConnected &&
+      opposite.getAttribute('aria-disabled') !== 'true' &&
+      !(opposite as HTMLButtonElement).disabled
+    ) {
+      opposite.focus()
+      return
+    }
+    const fallbackKey = rowWrapDomRef.current?.querySelector<HTMLElement>(
+      '[role="button"]:not([aria-disabled="true"])'
+    )
+    fallbackKey?.focus()
+  }, [canScrollRowLeft, canScrollRowRight])
+  useEffect(() => {
+    if (Platform.OS !== 'web' || Boolean(toolbar)) {
+      return undefined
+    }
+    const wrap = rowWrapDomRef.current
+    if (!wrap) {
+      return undefined
+    }
+    const findScroller = (): HTMLElement | null => {
+      const candidates = [wrap, ...Array.from(wrap.querySelectorAll<HTMLElement>('*'))]
+      return candidates.find((el) => el.scrollWidth > el.clientWidth + 1) ?? null
+    }
+    const scroller = findScroller()
+    if (scroller) {
+      if (isWebRowOverflow) {
+        scroller.setAttribute('data-orca-show-scrollbar', 'true')
+      } else {
+        scroller.removeAttribute('data-orca-show-scrollbar')
+      }
+    }
+    const onWheel = (event: WheelEvent) => {
+      const targetScroller = findScroller()
+      if (!targetScroller) {
+        return
+      }
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && event.deltaY !== 0) {
+        targetScroller.scrollLeft += event.deltaY
+        setRowScrollX(targetScroller.scrollLeft)
+        event.preventDefault()
+      }
+    }
+    wrap.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      scroller?.removeAttribute('data-orca-show-scrollbar')
+      wrap.removeEventListener('wheel', onWheel)
+    }
+  }, [toolbar, rowViewportWidth, rowContentWidth, isWebRowOverflow])
+  const nudgeRowScroll = (delta: number) => {
+    const maxScroll = Math.max(0, rowContentWidth - rowViewportWidth)
+    const nextX = Math.max(0, Math.min(maxScroll, rowScrollX + delta))
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const hittingLeftEnd = delta < 0 && nextX <= 2
+      const hittingRightEnd = delta > 0 && nextX + rowViewportWidth >= rowContentWidth - 2
+      if (hittingLeftEnd || hittingRightEnd) {
+        const activeBtn = delta > 0 ? rightNudgeDomRef.current : leftNudgeDomRef.current
+        const oppositeBtn = delta > 0 ? leftNudgeDomRef.current : rightNudgeDomRef.current
+        if (
+          document.activeElement === activeBtn ||
+          document.activeElement === document.body ||
+          document.activeElement === document.documentElement
+        ) {
+          // Move focus away before React disables the active endpoint button so focus never strands on BODY.
+          if (
+            oppositeBtn?.isConnected &&
+            oppositeBtn.getAttribute('aria-disabled') !== 'true' &&
+            !(oppositeBtn as HTMLButtonElement).disabled
+          ) {
+            oppositeBtn.focus()
+          }
+          pendingNudgeFocusRef.current = delta > 0 ? 'left' : 'right'
+        }
+      }
+    }
+    scrollRef.current?.scrollTo({ x: nextX, animated: true })
+    setRowScrollX(nextX)
+  }
   // An unmounting Pressable never fires onPressOut, so a held key would outlive its row.
   useEffect(() => cancelAccessoryRepeat, [cancelAccessoryRepeat])
   const keyStyle = ({ pressed }: { pressed: boolean }) => [
@@ -156,7 +258,7 @@ export function MobileSessionAccessoryKeys({
       accessoryPresses.current.set(key.id, prepared)
       keyboardHold.pressIn(key.id, event, () => accessoryPresses.current.delete(key.id))
       if (event.type === 'keydown') {
-        if (variant === 'phoneBar') {
+        if (variant === 'phoneBar' || Platform.OS === 'web') {
           keyboardPresses.start(key.id)
         }
         prepared.hold(TERMINAL_ACCESSORY_REPEAT_DELAY_MS)
@@ -188,8 +290,8 @@ export function MobileSessionAccessoryKeys({
         }
       : undefined,
     delayLongPress: TERMINAL_ACCESSORY_REPEAT_DELAY_MS,
-    // The row's held keys stay unroled on the page; the phone bar's are buttons (see onPress).
-    accessibilityRole: key.repeatable ? undefined : ('button' as const),
+    // Native row held keys stay unroled; on desktop web expose button role so arrows and Backspace are actionable in AT.
+    accessibilityRole: key.repeatable && Platform.OS !== 'web' ? undefined : ('button' as const),
     accessibilityLabel: terminalAccessoryKeyAccessibilityLabel(key, t) ?? sendKeyLabel(key.label)
   })
   const builtInKey = (key: TerminalAccessoryKey) => (
@@ -240,20 +342,66 @@ export function MobileSessionAccessoryKeys({
   }
   return (
     <View
-      ref={keepsKeyboard}
-      style={[styles.keyRow, variant === 'sheet' && styles.sheetKeyRow]}
+      ref={(node) => {
+        keepsKeyboard(node)
+        if (Platform.OS === 'web') {
+          rowWrapDomRef.current = node as unknown as HTMLElement | null
+        }
+      }}
+      style={[
+        styles.keyRow,
+        variant === 'sheet' && styles.sheetKeyRow,
+        isWebRowOverflow && { height: 50 }
+      ]}
       {...touch.rowTouchHandlers}
     >
+      {isWebRowOverflow ? (
+        <Pressable
+          style={({ pressed }) => [
+            {
+              width: 24,
+              height: 30,
+              borderRadius: 6,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: canScrollRowLeft ? (pressed ? 0.6 : 1) : 0.3
+            }
+          ]}
+          disabled={!canScrollRowLeft}
+          ref={
+            Platform.OS === 'web'
+              ? (node) => {
+                  leftNudgeDomRef.current = node as unknown as HTMLElement | null
+                }
+              : undefined
+          }
+          onPress={() => nudgeRowScroll(-Math.max(120, Math.round(rowViewportWidth * 0.7)))}
+          accessibilityRole="button"
+          accessibilityLabel={t('session.terminalToolbar.scrollKeysLeft', 'Scroll keys left')}
+        >
+          <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2.2} />
+        </Pressable>
+      ) : null}
       {/* Why: default tap handling makes the first key tap dismiss the keyboard and get swallowed (#5106). */}
       <ScrollView
         ref={scrollRef}
-        style={styles.keyScroll}
+        style={[styles.keyScroll, isWebRowOverflow && { height: 48 }]}
         horizontal
-        showsHorizontalScrollIndicator={false}
+        onLayout={(event) => setRowViewportWidth(event.nativeEvent.layout.width)}
+        onContentSizeChange={(w) => setRowContentWidth(w)}
+        showsHorizontalScrollIndicator={Platform.OS === 'web'}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.keyScrollContent}
+        contentContainerStyle={[
+          styles.keyScrollContent,
+          isWebRowOverflow && { paddingTop: 4, paddingBottom: 3 }
+        ]}
         keyboardShouldPersistTaps="always"
-        onScroll={touch.onScroll}
+        onScroll={(event) => {
+          if (Platform.OS === 'web') {
+            setRowScrollX(event.nativeEvent.contentOffset.x)
+          }
+          touch.onScroll(event)
+        }}
         scrollEventThrottle={16}
       >
         {smartKeys ? (
@@ -315,6 +463,33 @@ export function MobileSessionAccessoryKeys({
           <MobileSessionRowCustomKeys controller={controller} touch={touch} keyStyle={keyStyle} />
         ) : null}
       </ScrollView>
+      {isWebRowOverflow ? (
+        <Pressable
+          style={({ pressed }) => [
+            {
+              width: 24,
+              height: 30,
+              borderRadius: 6,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: canScrollRowRight ? (pressed ? 0.6 : 1) : 0.3
+            }
+          ]}
+          disabled={!canScrollRowRight}
+          ref={
+            Platform.OS === 'web'
+              ? (node) => {
+                  rightNudgeDomRef.current = node as unknown as HTMLElement | null
+                }
+              : undefined
+          }
+          onPress={() => nudgeRowScroll(Math.max(120, Math.round(rowViewportWidth * 0.7)))}
+          accessibilityRole="button"
+          accessibilityLabel={t('session.terminalToolbar.scrollKeysRight', 'Scroll keys right')}
+        >
+          <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2.2} />
+        </Pressable>
+      ) : null}
       {/* Pinned outside the scroll, so the rest of the keys are always one tap away. */}
       {variant === 'row' ? (
         <Pressable

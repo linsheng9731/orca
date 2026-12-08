@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react-native'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Dimensions, Pressable, Text, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Dimensions, Platform, Pressable, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   ReduceMotion,
@@ -120,8 +120,29 @@ function SwipeRowActionsInner({
 }) {
   const styles = useThemedStyles(stylesSheet)
   const reducedMotion = useReduceMotion()
+  const [openSide, setOpenSide] = useState<'left' | 'right' | null>(null)
+  const actionsDomRef = useRef<HTMLElement | null>(null)
+  const leadingDomRef = useRef<HTMLElement | null>(null)
+  const trailingDomRefs = useRef(new Map<string, HTMLElement>())
   const offset = useSharedValue(0)
   const start = useSharedValue(0)
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      return
+    }
+    const syncEl = (el: HTMLElement | null, revealed: boolean) => {
+      if (!el || typeof el.setAttribute !== 'function') {
+        return
+      }
+      el.setAttribute('aria-hidden', revealed ? 'false' : 'true')
+      ;(el as HTMLElement & { inert?: boolean }).inert = !revealed
+    }
+    syncEl(actionsDomRef.current, openSide !== null)
+    syncEl(leadingDomRef.current, openSide === 'left')
+    for (const el of trailingDomRefs.current.values()) {
+      syncEl(el, openSide === 'right')
+    }
+  }, [openSide])
   // The band stretches against the screen (read, not subscribed: it only shapes the resistance),
   // so a list's rows need no layout pass or listener of their own.
   const rowWidth = Dimensions.get('window').width
@@ -152,6 +173,7 @@ function SwipeRowActionsInner({
   const [row] = useState(() => ({
     shut: () => {
       offset.value = settle(0)
+      setOpenSide(null)
     }
   }))
   // A JS-thread closure, so the worklet hands over no object, only the call.
@@ -206,7 +228,9 @@ function SwipeRowActionsInner({
             ? Math.sign(velocity)
             : halfLine(projectedRelease(offset.value, velocity))
           const rest = heading < 0 ? maxLeft : heading > 0 ? maxRight : 0
-          offset.value = settle(Math.min(highest, Math.max(lowest, rest)), velocity, flicked)
+          const target = Math.min(highest, Math.max(lowest, rest))
+          offset.value = settle(target, velocity, flicked)
+          runOnJS(setOpenSide)(target > 0 ? 'left' : target < 0 ? 'right' : null)
         }),
     [
       dragEndedAt,
@@ -261,12 +285,33 @@ function SwipeRowActionsInner({
   // `fromRight` counts trailing actions in from the row's right edge.
   const renderAction = (action: SwipeRowAction, fromRight: number | null) => {
     const Icon = action.icon
+    const isLeading = fromRight === null
+    const revealed = isLeading ? openSide === 'left' : openSide === 'right'
     return (
       <Pressable
         key={action.label}
+        ref={
+          Platform.OS === 'web'
+            ? (node: unknown) => {
+                const el = node as HTMLElement | null
+                if (isLeading) {
+                  leadingDomRef.current = el
+                } else if (el) {
+                  trailingDomRefs.current.set(action.label, el)
+                } else {
+                  trailingDomRefs.current.delete(action.label)
+                }
+                if (el && typeof el.setAttribute === 'function') {
+                  el.setAttribute('aria-hidden', revealed ? 'false' : 'true')
+                  ;(el as HTMLElement & { inert?: boolean }).inert = !revealed
+                }
+              }
+            : undefined
+        }
+        {...(Platform.OS === 'web' ? ({ tabIndex: revealed ? 0 : -1 } as object) : undefined)}
         style={({ pressed }) => [
           styles.action,
-          fromRight === null ? styles.leading : { right: fromRight * ACTION_WIDTH },
+          isLeading ? styles.leading : { right: fromRight * ACTION_WIDTH },
           { backgroundColor: action.background },
           pressed && styles.actionPressed
         ]}
@@ -285,7 +330,22 @@ function SwipeRowActionsInner({
   }
   return (
     <View>
-      <Animated.View pointerEvents="box-none" style={[styles.actions, actionsStyle]}>
+      <Animated.View
+        ref={
+          Platform.OS === 'web'
+            ? (node: unknown) => {
+                const el = node as HTMLElement | null
+                actionsDomRef.current = el
+                if (el && typeof el.setAttribute === 'function') {
+                  el.setAttribute('aria-hidden', openSide !== null ? 'false' : 'true')
+                  ;(el as HTMLElement & { inert?: boolean }).inert = openSide === null
+                }
+              }
+            : undefined
+        }
+        pointerEvents="box-none"
+        style={[styles.actions, actionsStyle]}
+      >
         {leading ? (
           <Animated.View
             style={[

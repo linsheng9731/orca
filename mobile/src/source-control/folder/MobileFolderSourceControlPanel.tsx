@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useFocusEffect } from 'expo-router'
-import { ScrollView, View } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
 import { GitBranch } from 'lucide-react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
@@ -88,13 +88,31 @@ export function MobileFolderSourceControlPanel({
       refreshNow()
     }
   }
+  useEffect(() => {
+    if (Platform.OS !== 'web' || embedded || typeof document === 'undefined') {
+      return undefined
+    }
+    const previous = document.title
+    const scTitle = t('session.header.sourceControl', 'Source control')
+    const folderLabel = folder?.displayName || name
+    document.title = folderLabel ? `${scTitle} — ${folderLabel} — Orca` : `${scTitle} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [embedded, folder?.displayName, name, t])
+
   useBackClaim(
     pageOpen
       ? () => {
           pager.close()
           return true
         }
-      : null
+      : Platform.OS === 'web' && !embedded
+        ? () => {
+            router.back()
+            return true
+          }
+        : null
   )
   const openPage = pager.open
   const open = useCallback(

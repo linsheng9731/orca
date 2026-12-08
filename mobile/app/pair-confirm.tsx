@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { View, BackHandler, ScrollView, Text, type HostInstance } from 'react-native'
+import { View, BackHandler, Platform, ScrollView, Text, type HostInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ChevronLeft, CircleAlert, Laptop } from 'lucide-react-native'
@@ -94,6 +94,9 @@ function PairConfirmContent({
 
   useFocusEffect(
     useCallback(() => {
+      if (Platform.OS === 'web') {
+        return
+      }
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         cancel()
         return true

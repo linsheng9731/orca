@@ -14,6 +14,7 @@ import { isPathTitle, type MobileSessionTabRow } from './mobile-session-tab-rows
 
 /** A sidebar row: tap to go there; × (when given) closes it, › marks a page it opens. The open tab keeps the pressed fill. */
 export function SidebarRow({
+  testID,
   accessibilityLabel,
   current = false,
   pane = false,
@@ -24,6 +25,7 @@ export function SidebarRow({
   onCurrentLayout,
   children
 }: {
+  testID?: string
   accessibilityLabel: string
   current?: boolean
   /** A split's pane, indented under its tab. */
@@ -43,6 +45,7 @@ export function SidebarRow({
   return (
     <Pressable
       ref={rowRef}
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ selected: current }}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Platform } from 'react-native'
 
 export type NewWorktreeDrawerView =
   | 'form'
@@ -70,6 +71,12 @@ export function useNewWorktreeDrawerNavigation(modalVisible: boolean): {
   function transitionDrawer(nextView: Exclude<NewWorktreeDrawerView, 'transition'>): void {
     if (drawerTransitionTimerRef.current) {
       clearTimeout(drawerTransitionTimerRef.current)
+      drawerTransitionTimerRef.current = null
+    }
+    if (Platform.OS === 'web') {
+      // Web has no native iOS modal transition to wait out; switching synchronously avoids a 1-frame inert/BODY gap.
+      setDrawerView(nextView)
+      return
     }
     if (drawerView !== 'transition') {
       setLeaving(drawerView)
@@ -96,7 +103,7 @@ export function useNewWorktreeDrawerNavigation(modalVisible: boolean): {
     formContentView,
     // Pickers stack over the pinned form, so closing one reveals it in place and the host is never empty (#16165).
     formSheetVisible: modalVisible,
-    formSheetInteractive: formContentView === 'form' || isAddProjectView(formContentView),
+    formSheetInteractive: drawerView === 'form' || isAddProjectView(drawerView),
     transitionDrawer,
     openSourceDrawer
   }

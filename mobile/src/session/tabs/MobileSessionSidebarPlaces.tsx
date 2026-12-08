@@ -3,6 +3,7 @@ import { Text, View } from 'react-native'
 import { Folder, GitBranch, ListChecks } from 'lucide-react-native'
 import { NavBarBadge } from '../../components/nav-bar/NavBarButton'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
+import { rememberWebRouteReturnFocus } from '../../navigation/web-route-focus'
 import { prStateIcon } from '../../source-control/review/status/pr-state-token'
 import { spacing, type } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -71,7 +72,15 @@ export function MobileSessionSidebarPlaces({
     icon,
     current: canDockPanel && activePanel === key,
     opensPage: !canDockPanel,
-    onPress: go(() => handlePanelTap(key))
+    onPress: go(() => {
+      if (!canDockPanel) {
+        rememberWebRouteReturnFocus(
+          'session',
+          '[data-testid="session-tabs-toggle-button"], [aria-controls="orca-session-tab-sidebar"]'
+        )
+      }
+      handlePanelTap(key)
+    })
   })
   // A bot's home isn't a repository: its Items take Source control's place, and its Files are a tab there.
   const botItems = itemsOnPhone && routeBot
@@ -116,6 +125,7 @@ export function MobileSessionSidebarPlaces({
       {places.map((item) => (
         <SidebarRow
           key={item.key}
+          testID={`session-place-${item.key}`}
           accessibilityLabel={
             item.badge
               ? t('session.header.itemsNeedYou', 'Items, {{count}} need you', { count: item.badge })

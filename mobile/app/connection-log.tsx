@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Platform } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { loadHosts } from '../src/host-catalog/host-store'
@@ -92,6 +93,20 @@ export default function NativeConnectionLogRoute() {
     [selected, clientContext, desktopAppVersion, statusPending]
   )
 
+  const handleBack = useCallback(() => {
+    // Use browser history on web so returning from root /connection-log preserves nested /h/<hostId>/session/<id> instead of resetting to /h/<hostId>.
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      window.history.length > 1 &&
+      router.canGoBack()
+    ) {
+      window.history.back()
+      return
+    }
+    router.back()
+  }, [router])
+
   return (
     <ConnectionDiagnosticsScreen
       device={device}
@@ -102,7 +117,7 @@ export default function NativeConnectionLogRoute() {
       pendingPath={pendingPath}
       entries={entries}
       writeClipboard={(report) => Clipboard.setStringAsync(report)}
-      onBack={() => router.back()}
+      onBack={handleBack}
       hosts={hosts}
       onSelectHost={(hostId) =>
         setManualSelection({ hostId, requestedHostId: params.hostId, routeKey })

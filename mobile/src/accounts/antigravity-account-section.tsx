@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Text, View } from 'react-native'
+import { ActivityIndicator, Platform, Text, View } from 'react-native'
 import {
   ANTIGRAVITY_ACCOUNTS_RUNTIME_CAPABILITY,
   PHONE_PROVIDER_ACCOUNT_SWITCH_RUNTIME_CAPABILITY
@@ -11,6 +11,7 @@ import {
 } from '../../../src/shared/agent-accounts/managed-account-display-names'
 import { MobileAgentIcon } from '../components/icons/MobileAgentIcon'
 import { ListGroup, ListRow, SectionHeader } from '../components/list/ListGroup'
+import { WebRadioGroup } from '../components/list/WebRadioGroup'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -170,45 +171,66 @@ export function AntigravityAccountSection({
       </>
     )
   }
+  const list = (
+    <ListGroup>
+      {view.rows.map((row) => {
+        const savedLabel = t('accounts.screen.antigravitySaved', 'Saved Google account')
+        const title = getOptionalEmailAccountPrimaryLabel(row, savedLabel)
+        const noteText =
+          row.note === 'launchesUse'
+            ? t('accounts.screen.antigravityLaunchesUse', 'New agy launches use this account')
+            : row.note === 'loginNow'
+              ? t('accounts.screen.antigravityLoginNow', "agy's login right now")
+              : null
+        const subtitle =
+          [row.email && title !== row.email ? row.email : null, noteText]
+            .filter(Boolean)
+            .join(' · ') || undefined
+        return (
+          <ListRow
+            key={row.id}
+            title={title}
+            titleEllipsis="email"
+            subtitle={subtitle}
+            accessibilityLabel={getOptionalEmailAccountInlineLabel(row, savedLabel)}
+            detail={renderUsageDetail(row.usage)}
+            accessory={
+              busyAccountId === antigravityBusyId(row.id) ? (
+                <ActivityIndicator size="small" color={colors.textSecondary} />
+              ) : undefined
+            }
+            selected={row.active}
+            onPress={
+              switchBlocked
+                ? undefined
+                : row.current
+                  ? Platform.OS === 'web'
+                    ? () => {}
+                    : undefined
+                  : () => onSelect(row.id)
+            }
+          />
+        )
+      })}
+    </ListGroup>
+  )
   return (
     <View>
       <SectionHeader
         title={TUI_AGENT_DISPLAY_NAMES.antigravity}
         icon={<MobileAgentIcon agentId="antigravity" size={14} />}
       />
-      <ListGroup>
-        {view.rows.map((row) => {
-          const savedLabel = t('accounts.screen.antigravitySaved', 'Saved Google account')
-          const title = getOptionalEmailAccountPrimaryLabel(row, savedLabel)
-          const noteText =
-            row.note === 'launchesUse'
-              ? t('accounts.screen.antigravityLaunchesUse', 'New agy launches use this account')
-              : row.note === 'loginNow'
-                ? t('accounts.screen.antigravityLoginNow', "agy's login right now")
-                : null
-          const subtitle =
-            [row.email && title !== row.email ? row.email : null, noteText]
-              .filter(Boolean)
-              .join(' · ') || undefined
-          return (
-            <ListRow
-              key={row.id}
-              title={title}
-              titleEllipsis="email"
-              subtitle={subtitle}
-              accessibilityLabel={getOptionalEmailAccountInlineLabel(row, savedLabel)}
-              detail={renderUsageDetail(row.usage)}
-              accessory={
-                busyAccountId === antigravityBusyId(row.id) ? (
-                  <ActivityIndicator size="small" color={colors.textSecondary} />
-                ) : undefined
-              }
-              selected={row.active}
-              onPress={switchBlocked || row.current ? undefined : () => onSelect(row.id)}
-            />
-          )
-        })}
-      </ListGroup>
+      {Platform.OS === 'web' ? (
+        <WebRadioGroup
+          label={TUI_AGENT_DISPLAY_NAMES.antigravity}
+          dependencyKey={`${view.rows.map((r) => `${r.id}:${r.active ? 1 : 0}`).join('|')}:${switchBlocked ? 1 : 0}`}
+          selectOnFocus={false}
+        >
+          {list}
+        </WebRadioGroup>
+      ) : (
+        list
+      )}
       {view.changed ? (
         <Text style={styles.groupNote}>
           {t(

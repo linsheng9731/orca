@@ -1,12 +1,13 @@
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { ChevronLeft } from 'lucide-react-native'
 import { normalizeExecutionHostId } from '../../../src/shared/execution-host/execution-host'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { firstParam } from '../navigation/route-param-reader'
 import { HostUpdateServerContext } from '../host-update-notice/HostUpdateNotice'
+import { useBackClaim } from '../navigation/use-back-claim'
 import { useRouteHandoff } from '../navigation/route-handoff'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import { useHostDisplay } from '../host-descriptors/use-host-display'
@@ -85,6 +86,24 @@ export function MobileAutomationsScreen() {
     )
   ]
   const title = t('automations.mobile.automations', 'Automations')
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const previous = document.title
+    document.title = `${title} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [title])
+  useBackClaim(
+    Platform.OS === 'web' && !pickingHost
+      ? () => {
+          leaveThrough(leaveGuard, () => router.back())
+          return true
+        }
+      : null
+  )
   // Keep the subtitle line blank, not generic, until the paired host's name loads.
   const hostLabel =
     authority === 'paired'

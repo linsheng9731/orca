@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import {
+  Platform,
   Pressable,
   Text,
   View,
@@ -138,6 +139,34 @@ export function ListRow({
 }: ListRowProps) {
   const colors = useMobileColors()
   const listRowStyles = useThemedStyles(listRowStylesSheet)
+  const rowDomRef = useRef<HTMLElement | null>(null)
+  const checkedAriaValue =
+    selected !== undefined ? String(selected) : checked !== undefined ? String(checked) : null
+  const expandedAriaValue = expanded !== undefined ? String(expanded) : null
+  const syncWebAria = useCallback(
+    (el: HTMLElement | null) => {
+      if (Platform.OS !== 'web' || !el || typeof el.setAttribute !== 'function') {
+        return
+      }
+      if (checkedAriaValue !== null) {
+        el.setAttribute('aria-checked', checkedAriaValue)
+        if (el.closest('[role="radiogroup"]')) {
+          el.setAttribute('tabindex', checkedAriaValue === 'true' ? '0' : '-1')
+        }
+      } else {
+        el.removeAttribute('aria-checked')
+      }
+      if (expandedAriaValue !== null) {
+        el.setAttribute('aria-expanded', expandedAriaValue)
+      } else {
+        el.removeAttribute('aria-expanded')
+      }
+    },
+    [checkedAriaValue, expandedAriaValue]
+  )
+  useEffect(() => {
+    syncWebAria(rowDomRef.current)
+  }, [syncWebAria])
   const inertState = { disabled: disabled || busy, ...(busy && { busy }) }
   const rowStyle = [
     listRowStyles.row,
@@ -242,6 +271,15 @@ export function ListRow({
   }
   return (
     <Pressable
+      ref={
+        Platform.OS === 'web'
+          ? (node) => {
+              const el = node as unknown as HTMLElement | null
+              rowDomRef.current = el
+              syncWebAria(el)
+            }
+          : undefined
+      }
       onPress={() => {
         // Picking a new option ticks; re-tapping the picked one or opening a screen doesn't.
         if (selected === false || checked !== undefined) {
@@ -273,7 +311,34 @@ export function ListRow({
           : { ...inertState, checked: selected, selected }
       }
       testID={testID}
-      style={({ pressed }) => [...rowStyle, pressed && listRowStyles.pressed]}
+      {...(Platform.OS === 'web'
+        ? ({
+            dataSet: { orcaHover: 'row' },
+            onKeyDown:
+              accessibilityRole === 'checkbox' || accessibilityRole === 'switch'
+                ? (event: { key?: string; preventDefault?: () => void }) => {
+                    if (inertState.disabled) {
+                      return
+                    }
+                    if (event.key === ' ' || event.key === 'Spacebar') {
+                      event.preventDefault?.()
+                      if (selected === false || checked !== undefined) {
+                        triggerSelection()
+                      }
+                      onPress()
+                    }
+                  }
+                : undefined
+          } as object)
+        : undefined)}
+      style={(state) => {
+        const hovered =
+          Platform.OS === 'web' && (state as { pressed: boolean; hovered?: boolean }).hovered
+        return [
+          ...rowStyle,
+          (state.pressed || (hovered && !inertState.disabled)) && listRowStyles.pressed
+        ]
+      }}
     >
       {content}
     </Pressable>

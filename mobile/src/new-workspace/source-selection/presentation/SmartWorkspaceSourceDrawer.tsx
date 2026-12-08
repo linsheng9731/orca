@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   Text,
   View,
@@ -339,28 +340,12 @@ export function SmartWorkspaceSourceDrawer({
             </View>
           ) : null}
 
-          <View style={styles.tabRow}>
-            {modeTabs.map((option) => {
-              const selected = option.id === effectiveMode
-              const tint = selected ? colors.textPrimary : colors.textSecondary
-              return (
-                <Pressable
-                  key={option.id}
-                  style={({ pressed }) => [
-                    styles.tab,
-                    selected && styles.tabSelected,
-                    pressed && pressedStyle
-                  ]}
-                  onPress={() => setMode(option.id)}
-                >
-                  <SmartSourceModeIcon icon={option.icon} color={tint} />
-                  <Text style={[styles.tabText, selected && styles.tabTextSelected]}>
-                    {option.label(t)}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </View>
+          <SmartSourceModeTabRow
+            modeTabs={modeTabs}
+            effectiveMode={effectiveMode}
+            onSelectMode={setMode}
+            label={t('components.smartWorkspaceSourceDrawer.startFrom', 'Start from')}
+          />
 
           <TextField
             inputRef={inputRef}
@@ -381,6 +366,137 @@ export function SmartWorkspaceSourceDrawer({
         </View>
       </View>
     </BottomDrawer>
+  )
+}
+
+function SmartSourceModeTabRow({
+  modeTabs,
+  effectiveMode,
+  onSelectMode,
+  label
+}: {
+  modeTabs: readonly SmartModeOption[]
+  effectiveMode: SmartNameMode
+  onSelectMode: (mode: SmartNameMode) => void
+  label: string
+}) {
+  const colors = useMobileColors()
+  const styles = useThemedStyles(smartWorkspaceSourceDrawerStylesSheet)
+  const t = useMobileTranslation()
+  const tabListRef = useRef<HTMLElement | null>(null)
+  const tabRefs = useRef<Map<SmartNameMode, HTMLElement>>(new Map())
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') {
+      return
+    }
+    const listEl = tabListRef.current
+    if (listEl) {
+      listEl.setAttribute('aria-label', label)
+    }
+    for (const option of modeTabs) {
+      const el = tabRefs.current.get(option.id)
+      if (el) {
+        const isSelected = option.id === effectiveMode
+        el.setAttribute('aria-selected', isSelected ? 'true' : 'false')
+        el.setAttribute('tabindex', isSelected ? '0' : '-1')
+      }
+    }
+  }, [effectiveMode, label, modeTabs])
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !tabListRef.current) {
+      return
+    }
+    const listEl = tabListRef.current
+    const onKeyDown = (event: KeyboardEvent) => {
+      const tabs = modeTabs
+        .map((option) => ({ option, el: tabRefs.current.get(option.id) ?? null }))
+        .filter((entry): entry is { option: SmartModeOption; el: HTMLElement } => entry.el !== null)
+      const currentIdx = tabs.findIndex((entry) => entry.el === document.activeElement)
+      if (currentIdx === -1) {
+        return
+      }
+      if (event.key === ' ' || event.key === 'Spacebar') {
+        event.preventDefault()
+        onSelectMode(tabs[currentIdx].option.id)
+        return
+      }
+      let nextIdx: number | null = null
+      if (event.key === 'ArrowRight') {
+        nextIdx = (currentIdx + 1) % tabs.length
+      } else if (event.key === 'ArrowLeft') {
+        nextIdx = (currentIdx - 1 + tabs.length) % tabs.length
+      } else if (event.key === 'Home') {
+        nextIdx = 0
+      } else if (event.key === 'End') {
+        nextIdx = tabs.length - 1
+      }
+      if (nextIdx !== null) {
+        event.preventDefault()
+        const target = tabs[nextIdx]
+        target.el.focus()
+        onSelectMode(target.option.id)
+      }
+    }
+    listEl.addEventListener('keydown', onKeyDown)
+    return () => listEl.removeEventListener('keydown', onKeyDown)
+  }, [modeTabs, onSelectMode])
+
+  return (
+    <View
+      ref={
+        Platform.OS === 'web'
+          ? (node: unknown) => {
+              const el = node as HTMLElement | null
+              tabListRef.current = el
+              if (el) {
+                el.setAttribute('aria-label', label)
+              }
+            }
+          : undefined
+      }
+      accessibilityRole="tablist"
+      style={styles.tabRow}
+    >
+      {modeTabs.map((option) => {
+        const selected = option.id === effectiveMode
+        const tint = selected ? colors.textPrimary : colors.textSecondary
+        const optionLabel = option.label(t)
+        return (
+          <Pressable
+            key={option.id}
+            ref={
+              Platform.OS === 'web'
+                ? (node: unknown) => {
+                    const el = node as HTMLElement | null
+                    if (el) {
+                      tabRefs.current.set(option.id, el)
+                      el.setAttribute('aria-selected', selected ? 'true' : 'false')
+                      el.setAttribute('tabindex', selected ? '0' : '-1')
+                    } else {
+                      tabRefs.current.delete(option.id)
+                    }
+                  }
+                : undefined
+            }
+            {...(Platform.OS === 'web' ? ({ tabIndex: selected ? 0 : -1 } as object) : undefined)}
+            accessibilityRole="tab"
+            accessibilityLabel={optionLabel}
+            accessibilityState={{ selected }}
+            style={({ pressed }) => [
+              styles.tab,
+              selected && styles.tabSelected,
+              pressed && pressedStyle
+            ]}
+            onPress={() => onSelectMode(option.id)}
+          >
+            <SmartSourceModeIcon icon={option.icon} color={tint} />
+            <Text style={[styles.tabText, selected && styles.tabTextSelected]}>{optionLabel}</Text>
+          </Pressable>
+        )
+      })}
+    </View>
   )
 }
 

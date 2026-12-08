@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Text, View, type LayoutChangeEvent } from 'react-native'
+import { Platform, Text, View, type LayoutChangeEvent } from 'react-native'
 import type { useMobileDiffReviewController } from '../use-mobile-diff-review-controller'
 import { useResponsiveLayout } from '../../../layout/responsive-layout'
 import { MobileDiffReviewBody } from './MobileDiffReviewBody'
@@ -96,7 +96,12 @@ export function MobileDiffReviewScreenView({ controller, hostConnection, onBack 
           setOpenThread(null)
           return true
         }
-      : null
+      : Platform.OS === 'web' && sheet === null && !controller.showPRSidebar
+        ? () => {
+            onBack()
+            return true
+          }
+        : null
   )
   const shownThread =
     openThread === null

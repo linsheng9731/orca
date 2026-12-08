@@ -179,7 +179,8 @@ function MobileAgentSessionHistoryPanelContent({
                 triggerSelection()
                 void onRefresh()
               }}
-              disabled={refreshing || connState !== 'connected'}
+              busy={refreshing}
+              disabled={connState !== 'connected'}
               accessibilityLabel={t('agentHistory.panel.refreshSessions', 'Refresh agent sessions')}
             />
           }

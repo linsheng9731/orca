@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { StyleSheet, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native'
 import { NavBar, NavBarTitleButton } from '../../components/nav-bar/NavBar'
 import { PageTitle, useCollapsingTitle } from '../../components/nav-bar/PageTitle'
 import { MobileHomeTabComputerLine, type HomeTabComputer } from './MobileHomeTabComputer'
@@ -86,6 +86,14 @@ export function MobileHomeTabHeader(props: {
   const { tabTitle, computer } = props
   // Only a folded bar takes touches on its title: unfolded, the page title's own line is the picker.
   const folded = useSyncExternalStore(tabTitle.fold.subscribe, tabTitle.fold.get)
+  const centerDomRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !centerDomRef.current) {
+      return
+    }
+    centerDomRef.current.setAttribute('aria-hidden', folded ? 'false' : 'true')
+    ;(centerDomRef.current as HTMLElement & { inert?: boolean }).inert = !folded
+  }, [folded])
   return (
     <NavBar
       grouped
@@ -94,6 +102,18 @@ export function MobileHomeTabHeader(props: {
       center={
         computer?.choose ? (
           <View
+            ref={
+              Platform.OS === 'web'
+                ? (node: unknown) => {
+                    const el = node as HTMLElement | null
+                    centerDomRef.current = el
+                    if (el && typeof el.setAttribute === 'function') {
+                      el.setAttribute('aria-hidden', folded ? 'false' : 'true')
+                      ;(el as HTMLElement & { inert?: boolean }).inert = !folded
+                    }
+                  }
+                : undefined
+            }
             style={styles.centerButton}
             pointerEvents={folded ? 'auto' : 'none'}
             accessibilityElementsHidden={!folded}

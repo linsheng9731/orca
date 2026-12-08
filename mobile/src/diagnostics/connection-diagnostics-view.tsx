@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { View, Text, type HostInstance } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Platform, View, Text, type HostInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Check, Copy, Ellipsis, Send } from 'lucide-react-native'
 import { spacing } from '../theme/mobile-theme'
@@ -17,6 +17,7 @@ import type { ConnectionDiagnosis } from './connection-diagnostics-analysis'
 import type { DiagnosticsSubmissionState } from './connection-diagnostics-screen-data'
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useBackClaim } from '../navigation/use-back-claim'
 import {
   SettingsNavBar,
   SettingsSection,
@@ -96,6 +97,24 @@ export function ConnectionDiagnosticsView({
   const [menuOpen, setMenuOpen] = useState(false)
   const [hostPickerOpen, setHostPickerOpen] = useState(false)
   const title = t('diagnostics.connectionDiagnosticsView.connectionLog', 'Connection log')
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return
+    }
+    const previous = document.title
+    document.title = `${title} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [title])
+  useBackClaim(
+    Platform.OS === 'web' && !menuOpen && !hostPickerOpen
+      ? () => {
+          onBack()
+          return true
+        }
+      : null
+  )
   const canPickHost = hosts !== undefined && hosts.length > 1 && onSelectHost !== undefined
   const status =
     reconnectAttempts > 0

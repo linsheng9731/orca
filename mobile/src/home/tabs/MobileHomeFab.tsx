@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Platform, Pressable, View } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { pressFeedbackStyle } from '../../components/controls/press-feedback'
 import { useReduceMotion } from '../../platform/accessibility/use-reduced-motion'
@@ -43,6 +43,11 @@ export function MobileHomeFab(props: {
     [shown, reducedMotion]
   )
 
+  // On web a mounted hidden Pressable stays in the keyboard Tab order; unmount it when inactive.
+  if (Platform.OS === 'web' && !props.visible) {
+    return null
+  }
+
   return (
     <View
       style={[styles.anchor, { bottom: props.bottom }]}
@@ -50,7 +55,9 @@ export function MobileHomeFab(props: {
     >
       <Animated.View style={style}>
         <Pressable
+          testID="home-fab-button"
           accessibilityRole="button"
+          disabled={!props.visible}
           accessibilityElementsHidden={!props.visible}
           importantForAccessibility={props.visible ? 'auto' : 'no-hide-descendants'}
           accessibilityLabel={props.accessibilityLabel}

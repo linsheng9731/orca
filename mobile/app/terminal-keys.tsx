@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { Platform } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
@@ -10,6 +11,7 @@ import { useRouter } from 'expo-router'
 import { ArrowUpDown } from 'lucide-react-native'
 import { spacing } from '../src/theme/mobile-theme'
 import { useMobileTranslation } from '../src/i18n/use-mobile-translation'
+import { useBackClaim } from '../src/navigation/use-back-claim'
 import { NavBarButton } from '../src/components/nav-bar/NavBarButton'
 import { setDragReorderScrollEnabled } from '../src/components/reorder/drag-reorder-scroll-lock'
 import { TerminalShortcutSettings } from '../src/terminal/shortcuts/settings/TerminalShortcutSettings'
@@ -22,6 +24,27 @@ export default function TerminalKeysScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const [editing, setEditing] = useState(false)
+  const title = t('app.terminalSettings.keyRow', 'Key row')
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined' || !title) {
+      return undefined
+    }
+    const previous = document.title
+    document.title = `${title} — Orca`
+    return () => {
+      document.title = previous
+    }
+  }, [title])
+
+  useBackClaim(
+    Platform.OS === 'web'
+      ? () => {
+          router.back()
+          return true
+        }
+      : null
+  )
 
   const scrollRef = useAnimatedRef<Animated.ScrollView>()
   const scrollOffsetY = useSharedValue(0)
@@ -39,7 +62,7 @@ export default function TerminalKeysScreen() {
     <GestureHandlerRootView style={settingsScreenStyles.container}>
       <SafeAreaView style={settingsScreenStyles.container} edges={['top']}>
         <SettingsNavBar
-          title={t('app.terminalSettings.keyRow', 'Key row')}
+          title={title}
           onBack={() => router.back()}
           trailing={
             <NavBarButton

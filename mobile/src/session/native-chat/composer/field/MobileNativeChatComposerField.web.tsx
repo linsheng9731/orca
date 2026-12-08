@@ -9,6 +9,7 @@ import {
 } from 'react-native'
 import { useKeyboardOcclusion } from '../../../../platform/keyboard/keyboard-occlusion'
 import { primaryModifierKey } from '../../../../platform/keyboard/primary-modifier-key'
+import { useResponsiveLayout } from '../../../../layout/responsive-layout'
 import { useTextInputContentHeight } from '../../../../platform/text-input/text-input-content-height'
 import { useTextInputSelectionReveal } from '../../../../platform/text-input/text-input-selection-reveal.web'
 import {
@@ -57,6 +58,7 @@ export function MobileNativeChatComposerField({
   const colors = useMobileColors()
   const composerInputStyles = useThemedStyles(composerInputStylesSheet)
   const allocation = useMobileNativeChatComposerAllocation()
+  const { isWideLayout } = useResponsiveLayout()
   const [scrollTop, setScrollTop] = useState(0)
   const [fieldHeight, setFieldHeight] = useState(0)
   const ownRef = useRef<TextInputInstance>(null)
@@ -118,6 +120,17 @@ export function MobileNativeChatComposerField({
         onKeyPress={(event) => {
           onKeyPress?.(event)
           const key = event.nativeEvent
+          const isPrimaryModifierSubmit =
+            primaryModifierKey() === 'Meta'
+              ? key instanceof KeyboardEvent && key.metaKey && !key.ctrlKey
+              : key instanceof KeyboardEvent && key.ctrlKey && !key.metaKey
+          const isDesktopBareEnter =
+            isWideLayout &&
+            key instanceof KeyboardEvent &&
+            !key.metaKey &&
+            !key.ctrlKey &&
+            !key.shiftKey &&
+            !key.altKey
           if (
             event.defaultPrevented ||
             !onKeyboardSubmit ||
@@ -127,9 +140,7 @@ export function MobileNativeChatComposerField({
             key.keyCode === 229 ||
             key.shiftKey ||
             key.altKey ||
-            !(primaryModifierKey() === 'Meta'
-              ? key.metaKey && !key.ctrlKey
-              : key.ctrlKey && !key.metaKey)
+            !(isPrimaryModifierSubmit || isDesktopBareEnter)
           ) {
             return
           }

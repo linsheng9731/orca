@@ -129,6 +129,7 @@ export type TerminalDocumentState = {
   cancelFontReadiness: (() => void) | null
   removeViewportRefit: (() => void) | null
   removeTapDispatch: (() => void) | null
+  removeSelectionMenuButtons: (() => void) | null
   removeWebglRecovery: (() => void) | null
   fitRetryToken: number
   hostFrame: { width: number; height: number } | null
@@ -259,6 +260,7 @@ function createTerminalDocumentState(): TerminalDocumentState {
     cancelFontReadiness: null,
     removeViewportRefit: null,
     removeTapDispatch: null,
+    removeSelectionMenuButtons: null,
     removeWebglRecovery: null,
     fitRetryToken: 0,
     hostFrame: null,

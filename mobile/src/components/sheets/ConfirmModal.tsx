@@ -51,11 +51,18 @@ export function ConfirmContent({
 }: ContentProps) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
+  const cancelText = cancelLabel ?? t('common.cancel', 'Cancel')
+  const confirmText = confirmLabel ?? t('common.confirm', 'Confirm')
   return (
     <>
       <View style={styles.content}>
         {media ? <View style={styles.media}>{media}</View> : null}
-        <Text style={[styles.title, styles.text, media ? styles.centred : null]}>{title}</Text>
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, styles.text, media ? styles.centred : null]}
+        >
+          {title}
+        </Text>
         {message ? (
           <Text style={[styles.message, styles.text, media ? styles.centred : null]}>
             {message}
@@ -66,16 +73,20 @@ export function ConfirmContent({
       <View style={styles.buttons}>
         {cancelLabel === null ? null : (
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={cancelText}
             style={({ pressed }) => [styles.button, styles.cancelButton, pressed && styles.pressed]}
             onPress={() => {
               onCancelPress?.()
               onCancel()
             }}
           >
-            <Text style={styles.cancelText}>{cancelLabel ?? t('common.cancel', 'Cancel')}</Text>
+            <Text style={styles.cancelText}>{cancelText}</Text>
           </Pressable>
         )}
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={confirmText}
           style={({ pressed }) => [
             styles.button,
             destructive ? styles.destructiveButton : styles.confirmButton,
@@ -87,7 +98,7 @@ export function ConfirmContent({
           }}
         >
           <Text style={destructive ? styles.destructiveText : styles.confirmText}>
-            {confirmLabel ?? t('common.confirm', 'Confirm')}
+            {confirmText}
           </Text>
         </Pressable>
       </View>

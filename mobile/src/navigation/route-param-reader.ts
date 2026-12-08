@@ -14,3 +14,22 @@ export function readWorkspaceRouteExecutionHost(
   // Expo can decode the host segment inside the route param before we match the desktop catalog.
   return canonicalExecutionHostId(firstParam(value)) ?? undefined
 }
+
+// Recover the /h/:hostId segment from the path when web Slot history navigation omits route params.
+export function hostIdFromPathname(pathname: string): string | undefined {
+  const candidate = pathname.startsWith('/h/')
+    ? pathname
+    : typeof window !== 'undefined'
+      ? window.location.pathname
+      : ''
+  const match = /^\/h\/([^/?#]+)/.exec(candidate)
+  const raw = match?.[1]
+  if (!raw || raw === 'undefined') {
+    return undefined
+  }
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Modal } from 'react-native'
 import { BottomDrawerModalHostContext } from './bottom-drawer-modal-host-scope'
+import { BottomDrawerPortal } from './bottom-drawer-portal'
 
 type Props = {
   /** Omit to show the host while any drawer inside is requested, shown or closing. */
@@ -48,14 +48,8 @@ export function BottomDrawerModalHost({ visible, onRequestClose, children }: Pro
     return selfShowing ? content : null
   }
   return (
-    <Modal
-      visible
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      onRequestClose={onRequestClose ?? (() => backClaims.current.at(-1)?.())}
-    >
+    <BottomDrawerPortal onRequestClose={onRequestClose ?? (() => backClaims.current.at(-1)?.())}>
       {content}
-    </Modal>
+    </BottomDrawerPortal>
   )
 }
